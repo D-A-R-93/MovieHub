@@ -28,6 +28,11 @@ jobs:
       - name: Start foundation stack
         run: make dev
 
+      # `make dev` intentionally does not migrate; a fresh CI runner has empty
+      # volumes, so the one-shot migrate service must run before API checks/E2E.
+      - name: Apply database migrations
+        run: make migrate
+
       - name: Verify running stack
         run: make verify
 

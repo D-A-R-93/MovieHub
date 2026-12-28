@@ -104,6 +104,13 @@ expect_jq "Unknown API route uses the error envelope with a request_id" \
   '.error.code == "not_found" and (.error.request_id | type == "string")' \
   "$api_404_body"
 
+catalog_status="$(http_status "$BASE_URL/api/v1/titles?locale=en&limit=1")"
+catalog_body="$(http_body "$BASE_URL/api/v1/titles?locale=en&limit=1")"
+expect_eq "GET /api/v1/titles returns 200" "200" "$catalog_status"
+expect_jq "Catalog API returns the paginated envelope (database migrated)" \
+  '(.items | type == "array") and (has("next_cursor"))' \
+  "$catalog_body"
+
 internal_health_status="$(http_status "$BASE_URL/api/health")"
 internal_health_body="$(http_body "$BASE_URL/api/health")"
 expect_eq "Internal frontend /api/health route is not exposed through Nginx" "404" "$internal_health_status"
