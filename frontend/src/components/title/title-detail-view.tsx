@@ -11,11 +11,11 @@ import {
   RefreshCw,
   Star,
   Tv,
-  TvMinimalPlay,
 } from "lucide-react";
 
 import { MediaImage } from "@/components/catalog/media-image";
 import { SeasonsSection } from "@/components/title/seasons-section";
+import { TitleAvailabilitySection } from "@/components/title/title-availability-section";
 import { TitleCreditsSection } from "@/components/title/title-credits-section";
 import { TitleRatingsSection } from "@/components/title/title-ratings-section";
 import { TitleVideosSection } from "@/components/title/title-videos-section";
@@ -271,32 +271,11 @@ function TitleDetailContent({
         </div>
 
         <aside className="space-y-6">
-          <section
-            aria-labelledby="title-watch-heading"
-            data-testid="playback-unavailable"
-            className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-5"
-          >
-            <div className="flex items-center gap-2">
-              <TvMinimalPlay aria-hidden="true" className="size-4 text-primary" />
-              <h2
-                id="title-watch-heading"
-                className="text-base font-semibold text-foreground"
-              >
-                {titleCopy.watchHeading}
-              </h2>
-            </div>
-            <div
-              role="note"
-              className="mt-4 rounded-xl border border-warning/25 bg-warning/[0.06] p-3.5"
-            >
-              <p className="text-sm font-medium text-warning">
-                {titleCopy.watchUnavailableTitle}
-              </p>
-              <p className="mt-1.5 text-xs leading-6 text-muted-foreground">
-                {titleCopy.watchUnavailableDescription}
-              </p>
-            </div>
-          </section>
+          <TitleAvailabilitySection
+            locale={locale}
+            identifier={identifier}
+            messages={messages}
+          />
 
           <section
             aria-labelledby="title-details-heading"

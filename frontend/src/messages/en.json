@@ -171,6 +171,23 @@
     "watchHeading": "Where to watch",
     "watchUnavailableTitle": "Playback is not connected yet",
     "watchUnavailableDescription": "No authorized streaming provider is configured. MovieHub does not scrape streaming sites, host video, or bypass DRM; official playback links will appear here only when a permitted provider is connected.",
+    "availabilityError": "Streaming availability could not be loaded.",
+    "availabilityRegion": "Available in {region}",
+    "availabilityDisclaimer": "MovieHub does not host or stream video. Playback links open the provider's own website in a new tab.",
+    "openOnProvider": "Watch on {provider}",
+    "watchPartyEligible": "Watch party eligible",
+    "offerTypeLabels": {
+      "flatrate": "Streaming",
+      "rent": "Rent",
+      "buy": "Buy",
+      "free": "Free",
+      "ads": "With ads"
+    },
+    "qualityLabels": {
+      "sd": "SD",
+      "hd": "HD",
+      "uhd": "UHD"
+    },
     "creditsHeading": "Cast and crew",
     "castHeading": "Cast",
     "crewHeading": "Crew",

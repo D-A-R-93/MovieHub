@@ -171,6 +171,23 @@
     "watchHeading": "کجا ببینیم؟",
     "watchUnavailableTitle": "پخش هنوز متصل نشده است",
     "watchUnavailableDescription": "هیچ سرویس پخش مجازی پیکربندی نشده است. MovieHub سایت‌های پخش را نمی‌خراشد، ویدیو میزبانی نمی‌کند و محافظت DRM را دور نمی‌زند؛ پیوندهای پخش رسمی فقط زمانی اینجا نمایش داده می‌شوند که ارائه‌دهندهٔ مجاز متصل شود.",
+    "availabilityError": "بارگذاری اطلاعات پخش ممکن نشد.",
+    "availabilityRegion": "موجود در {region}",
+    "availabilityDisclaimer": "MovieHub ویدیو را میزبانی یا پخش نمی‌کند. پیوندهای پخش وب‌سایت خود ارائه‌دهنده را در زبانهٔ جدید باز می‌کنند.",
+    "openOnProvider": "تماشا در {provider}",
+    "watchPartyEligible": "قابل تماشای گروهی",
+    "offerTypeLabels": {
+      "flatrate": "اشتراکی",
+      "rent": "اجاره",
+      "buy": "خرید",
+      "free": "رایگان",
+      "ads": "همراه با تبلیغات"
+    },
+    "qualityLabels": {
+      "sd": "SD",
+      "hd": "HD",
+      "uhd": "UHD"
+    },
     "creditsHeading": "بازیگران و عوامل",
     "castHeading": "بازیگران",
     "crewHeading": "عوامل",

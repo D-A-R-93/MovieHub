@@ -151,6 +151,51 @@ export const videoItemSchema = z.object({
   thumbnail_url: z.string().nullable(),
 });
 
+export const offerTypeSchema = z.enum(["flatrate", "rent", "buy", "free", "ads"]);
+export type OfferType = z.infer<typeof offerTypeSchema>;
+
+export const availabilityQualitySchema = z.enum(["sd", "hd", "uhd", "unknown"]);
+export type AvailabilityQuality = z.infer<typeof availabilityQualitySchema>;
+
+export const playbackIntegrationSchema = z.enum(["deep_link", "partner_api", "manual"]);
+export type PlaybackIntegration = z.infer<typeof playbackIntegrationSchema>;
+
+export const availabilityProviderSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  logo_url: z.string().nullable(),
+  homepage_url: z.string().nullable(),
+  integration_type: playbackIntegrationSchema,
+});
+
+export const playbackPolicySchema = z.object({
+  mode: playbackIntegrationSchema,
+  playable: z.boolean(),
+  embed_allowed: z.boolean(),
+  watch_party_allowed: z.boolean(),
+  session_required: z.boolean(),
+});
+
+export const availabilityOfferSchema = z.object({
+  id: z.string(),
+  provider: availabilityProviderSchema,
+  region: z.string(),
+  offer_type: offerTypeSchema,
+  quality: availabilityQualitySchema,
+  deep_link_url: z.string().nullable(),
+  available_from: z.string().nullable(),
+  available_to: z.string().nullable(),
+  last_verified_at: z.string().nullable(),
+  playback: playbackPolicySchema,
+});
+
+export const titleAvailabilitySchema = z.object({
+  title_id: z.string(),
+  region: z.string(),
+  items: z.array(availabilityOfferSchema),
+});
+
 export function pageSchema<T extends z.ZodTypeAny>(item: T) {
   return z.object({
     items: z.array(item),
@@ -204,3 +249,8 @@ export type PersonCreditPage = z.infer<typeof personCreditPageSchema>;
 export type ExternalRatingPage = z.infer<typeof externalRatingPageSchema>;
 export type VideoPage = z.infer<typeof videoPageSchema>;
 export type ApiErrorDetail = z.infer<typeof apiErrorDetailSchema>;
+export type AvailabilityProvider = z.infer<typeof availabilityProviderSchema>;
+export type PlaybackPolicy = z.infer<typeof playbackPolicySchema>;
+export type AvailabilityOffer = z.infer<typeof availabilityOfferSchema>;
+export type TitleAvailability = z.infer<typeof titleAvailabilitySchema>;
+

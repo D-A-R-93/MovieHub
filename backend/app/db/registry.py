@@ -26,6 +26,7 @@ from app.modules.catalog.models import (
     UserFavoriteGenre,
     UserFavoritePerson,
 )
+from app.modules.streaming.models import StreamingProvider, StreamingSource, Subtitle
 from app.modules.users.models import User, UserIdentity, UserPreferences, UserProfile
 
 __all__ = [
@@ -43,6 +44,9 @@ __all__ = [
     "PersonTranslation",
     "Season",
     "SeasonTranslation",
+    "StreamingProvider",
+    "StreamingSource",
+    "Subtitle",
     "Title",
     "TitleExternalId",
     "TitleExternalRating",

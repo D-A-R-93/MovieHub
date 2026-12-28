@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
 import structlog
 
 from app.core.config import Settings
 from app.integrations.provider import (
+    AvailabilityProvider,
     CatalogProvider,
     ListName,
     MediaType,
+    ProviderAvailability,
     ProviderError,
     ProviderListPage,
     ProviderNotConfiguredError,
@@ -23,6 +26,7 @@ from app.integrations.tmdb.mapping import (
     parse_list_payload,
     parse_season_payload,
     parse_title_payload,
+    parse_watch_providers_payload,
 )
 
 logger = structlog.get_logger(__name__)
@@ -110,6 +114,33 @@ class TmdbProvider:
             image_base_url=self._image_base_url,
         )
 
+    def fetch_availability(
+        self,
+        media_type: MediaType,
+        external_id: str,
+        regions: Sequence[str],
+    ) -> ProviderAvailability:
+        client = self._require_client()
+        if media_type not in {"movie", "tv_show"}:
+            raise ProviderPayloadError("Unsupported media type for TMDB availability.")
+        _validate_external_id(external_id)
+        normalized_regions = tuple(regions)
+        if not normalized_regions or any(
+            not re.fullmatch(r"[A-Z]{2}", region) for region in normalized_regions
+        ):
+            raise ProviderPayloadError(
+                "TMDB availability regions must be uppercase ISO alpha-2 codes."
+            )
+        tmdb_media_type = "movie" if media_type == "movie" else "tv"
+        payload = client.get_json(f"/{tmdb_media_type}/{external_id}/watch/providers")
+        return parse_watch_providers_payload(
+            payload,
+            media_type=media_type,
+            external_id=external_id,
+            regions=normalized_regions,
+            image_base_url=self._image_base_url,
+        )
+
     def fetch_season(self, external_id: str, season_number: int) -> ProviderSeason:
         client = self._require_client()
         _validate_external_id(external_id)
@@ -148,4 +179,8 @@ def _validate_external_id(external_id: str) -> None:
 
 
 def create_tmdb_provider(settings: Settings) -> CatalogProvider:
+    return TmdbProvider.from_settings(settings)
+
+
+def create_tmdb_availability_provider(settings: Settings) -> AvailabilityProvider:
     return TmdbProvider.from_settings(settings)

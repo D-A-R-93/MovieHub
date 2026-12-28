@@ -99,6 +99,36 @@ function creditItem(overrides: Json = {}) {
   };
 }
 
+function availabilityOffer(overrides: Json = {}) {
+  return {
+    id: "availability-1",
+    provider: {
+      id: "provider-fixture",
+      slug: "fixture-streamer",
+      name: "Fixture Streamer",
+      logo_url: null,
+      homepage_url: "https://fixture-streamer.test/",
+      integration_type: "deep_link",
+    },
+    region: "US",
+    offer_type: "flatrate",
+    quality: "hd",
+    deep_link_url:
+      "https://www.themoviedb.org/movie/603/watch?locale=US&provider=fixture-streamer",
+    available_from: null,
+    available_to: null,
+    last_verified_at: "2026-01-01T00:00:00Z",
+    playback: {
+      mode: "deep_link",
+      playable: true,
+      embed_allowed: false,
+      watch_party_allowed: false,
+      session_required: false,
+    },
+    ...overrides,
+  };
+}
+
 function personDetail(overrides: Json = {}) {
   return {
     id: "person-nolan",
@@ -251,11 +281,57 @@ test.describe("populated catalog UI with mocked API fixtures", () => {
     ).toBeVisible();
   });
 
-  test("movie detail renders metadata, cast/crew, official videos, ratings, and playback honesty", async ({
+  test("movie detail renders metadata, cast/crew, official videos, ratings, and permitted where-to-watch links", async ({
     page,
   }) => {
     await mockCatalogApi(page, {
       "/api/v1/titles/the-matrix": () => movieDetail(),
+      "/api/v1/titles/the-matrix/availability": () => ({
+        title_id: "title-matrix",
+        region: "US",
+        items: [
+          availabilityOffer({
+            playback: {
+              mode: "deep_link",
+              playable: true,
+              embed_allowed: false,
+              watch_party_allowed: true,
+              session_required: false,
+            },
+          }),
+          availabilityOffer({
+            id: "availability-unsafe",
+            provider: {
+              id: "provider-unsafe",
+              slug: "unsafe-provider",
+              name: "Unsafe Provider",
+              logo_url: null,
+              homepage_url: null,
+              integration_type: "deep_link",
+            },
+            deep_link_url: "javascript:alert(1)",
+          }),
+          availabilityOffer({
+            id: "availability-blocked",
+            provider: {
+              id: "provider-blocked",
+              slug: "blocked-partner",
+              name: "Blocked Partner",
+              logo_url: null,
+              homepage_url: null,
+              integration_type: "partner_api",
+            },
+            deep_link_url: null,
+            playback: {
+              mode: "partner_api",
+              playable: false,
+              embed_allowed: false,
+              watch_party_allowed: false,
+              session_required: true,
+            },
+          }),
+        ],
+      }),
       "/api/v1/titles/the-matrix/credits": () => ({
         items: [
           creditItem(),
@@ -343,9 +419,33 @@ test.describe("populated catalog UI with mocked API fixtures", () => {
     ).toHaveAttribute("href", "/en/search?genre=sci-fi");
     await expect(page.getByText("8.2")).toBeVisible();
 
-    const playback = page.getByTestId("playback-unavailable");
-    await expect(playback).toContainText("Playback is not connected yet");
-    await expect(playback).toContainText("does not scrape streaming sites");
+    const availability = page.getByTestId("title-availability");
+    await expect(
+      availability.getByTestId("availability-region"),
+    ).toContainText("Available in US");
+    await expect(availability.getByTestId("availability-offer")).toHaveCount(1);
+    await expect(
+      availability.getByText("Unsafe Provider"),
+    ).toHaveCount(0);
+    await expect(
+      availability.getByText("Blocked Partner"),
+    ).toHaveCount(0);
+    await expect(
+      availability.getByText("Watch party eligible"),
+    ).toBeVisible();
+    const providerLink = availability.getByRole("link", {
+      name: "Watch on Fixture Streamer",
+    });
+    await expect(providerLink).toHaveAttribute(
+      "href",
+      "https://www.themoviedb.org/movie/603/watch?locale=US&provider=fixture-streamer",
+    );
+    await expect(providerLink).toHaveAttribute("target", "_blank");
+    await expect(providerLink).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(availability).toContainText(
+      "MovieHub does not host or stream video.",
+    );
+    await expect(page.getByTestId("playback-unavailable")).toHaveCount(0);
 
     await expect(
       page.getByRole("link", { name: "Keanu Reeves" }),
@@ -387,6 +487,11 @@ test.describe("populated catalog UI with mocked API fixtures", () => {
   test("TV detail expands a season and lazy-loads its episodes", async ({ page }) => {
     await mockCatalogApi(page, {
       "/api/v1/titles/severance": () => tvDetail(),
+      "/api/v1/titles/severance/availability": () => ({
+        title_id: "title-severance",
+        region: "US",
+        items: [],
+      }),
       "/api/v1/titles/severance/credits": () => emptyPage(),
       "/api/v1/titles/severance/videos": () => emptyPage(),
       "/api/v1/titles/severance/external-ratings": () => emptyPage(),
@@ -437,6 +542,9 @@ test.describe("populated catalog UI with mocked API fixtures", () => {
     await expect(
       page.getByRole("heading", { level: 2, name: "Seasons and episodes" }),
     ).toBeVisible();
+    const playback = page.getByTestId("playback-unavailable");
+    await expect(playback).toContainText("Playback is not connected yet");
+    await expect(playback).toContainText("does not scrape streaming sites");
 
     const seasonToggle = page.getByRole("button", { name: /Season 1/ });
     await expect(seasonToggle).toHaveAttribute("aria-expanded", "false");

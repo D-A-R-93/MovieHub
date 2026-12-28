@@ -31,6 +31,21 @@ export function safeExternalUrl(value: string | null | undefined): string | null
   }
 }
 
+export function safeHttpsUrl(value: string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:") {
+      return null;
+    }
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function youtubeVideoUrl(provider: string, externalVideoId: string): string | null {
   if (provider.toLowerCase() !== "youtube") {
     return null;

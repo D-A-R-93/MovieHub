@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -8,6 +9,8 @@ from typing import Literal, Protocol
 MediaType = Literal["movie", "tv_show"]
 ListName = Literal["popular", "top_rated"]
 CreditType = Literal["cast", "crew"]
+OfferType = Literal["flatrate", "rent", "buy", "free", "ads"]
+AvailabilityQuality = Literal["sd", "hd", "uhd", "unknown"]
 
 
 class ProviderError(Exception):
@@ -183,3 +186,41 @@ class CatalogProvider(Protocol):
     def fetch_title(self, media_type: MediaType, external_id: str) -> ProviderTitle: ...
 
     def fetch_season(self, external_id: str, season_number: int) -> ProviderSeason: ...
+
+
+@dataclass(frozen=True)
+class ProviderAvailabilityOffer:
+    provider_external_id: str
+    provider_name: str
+    provider_logo_url: str | None
+    region: str
+    offer_type: OfferType
+    quality: AvailabilityQuality
+    deep_link_url: str
+
+
+@dataclass(frozen=True)
+class ProviderAvailability:
+    media_type: MediaType
+    external_id: str
+    offers: tuple[ProviderAvailabilityOffer, ...]
+
+
+class AvailabilityProvider(Protocol):
+    """Availability metadata contract used by streaming ingestion.
+
+    Implementations return only provider-permitted links sourced from an
+    authorized metadata provider. They must never scrape, proxy, or fabricate
+    playback URLs.
+    """
+
+    name: str
+
+    def is_configured(self) -> bool: ...
+
+    def fetch_availability(
+        self,
+        media_type: MediaType,
+        external_id: str,
+        regions: Sequence[str],
+    ) -> ProviderAvailability: ...

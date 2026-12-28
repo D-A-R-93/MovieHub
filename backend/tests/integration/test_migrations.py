@@ -41,6 +41,9 @@ EXPECTED_TABLES = {
     "user_favorites",
     "user_favorite_genres",
     "user_favorite_people",
+    "streaming_providers",
+    "streaming_sources",
+    "subtitles",
 }
 EXPECTED_INDEXES = {
     "uq_users__username_lower",
@@ -81,6 +84,14 @@ EXPECTED_INDEXES = {
     "ix_user_favorites__user_id_created_at",
     "ix_user_favorite_genres__genre_id",
     "ix_user_favorite_people__person_id",
+    "ix_streaming_sources__title_region_offer",
+    "ix_streaming_sources__provider_id",
+    "ix_streaming_sources__season_id",
+    "ix_streaming_sources__episode_id",
+    "ix_subtitles__title_episode_language",
+    "uq_streaming_providers__slug",
+    "uq_streaming_sources__natural_key",
+    "uq_subtitles__title_episode_language_label_source_url",
 }
 EXPECTED_CONSTRAINTS = {
     "pk_users",
@@ -198,6 +209,27 @@ EXPECTED_CONSTRAINTS = {
     "fk_user_favorite_genres__genre_id__genres",
     "fk_user_favorite_people__user_id__users",
     "fk_user_favorite_people__person_id__people",
+    "pk_streaming_providers",
+    "pk_streaming_sources",
+    "pk_subtitles",
+    "uq_streaming_providers__slug",
+    "uq_streaming_sources__natural_key",
+    "uq_subtitles__title_episode_language_label_source_url",
+    "ck_streaming_providers__integration_type",
+    "ck_streaming_sources__offer_type",
+    "ck_streaming_sources__quality",
+    "ck_streaming_sources__region_format",
+    "ck_streaming_sources__episode_requires_no_season",
+    "ck_streaming_sources__availability_window",
+    "ck_subtitles__format",
+    "ck_subtitles__source",
+    "fk_streaming_sources__provider_id__streaming_providers",
+    "fk_streaming_sources__title_id__titles",
+    "fk_streaming_sources__season_id__seasons",
+    "fk_streaming_sources__episode_id__episodes",
+    "fk_subtitles__title_id__titles",
+    "fk_subtitles__episode_id__episodes",
+    "fk_subtitles__uploaded_by_user_id__users",
 }
 
 
@@ -294,3 +326,15 @@ def test_migration_downgrade_to_base_and_upgrade_to_head(
         assert "mh_search_normalize" in upgraded.indexes[search_index]
     assert "gin_trgm_ops" in upgraded.indexes["ix_titles__original_title_trgm"]
     assert "to_tsvector" in upgraded.indexes["ix_title_translations__title_fts"]
+
+    streaming_offer_index = upgraded.indexes["ix_streaming_sources__title_region_offer"]
+    assert "title_id, region, offer_type" in streaming_offer_index
+    assert "WHERE is_active" in streaming_offer_index
+    assert "WHERE (season_id IS NOT NULL)" in upgraded.indexes["ix_streaming_sources__season_id"]
+    assert "WHERE (episode_id IS NOT NULL)" in upgraded.indexes["ix_streaming_sources__episode_id"]
+    stream_source_unique = upgraded.indexes["uq_streaming_sources__natural_key"]
+    assert "UNIQUE INDEX" in stream_source_unique
+    assert "NULLS NOT DISTINCT" in stream_source_unique
+    subtitle_unique = upgraded.indexes["uq_subtitles__title_episode_language_label_source_url"]
+    assert "UNIQUE INDEX" in subtitle_unique
+    assert "NULLS NOT DISTINCT" in subtitle_unique

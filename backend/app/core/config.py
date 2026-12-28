@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from functools import lru_cache
 from typing import Annotated, Literal
@@ -17,6 +18,12 @@ class AppEnvironment(StrEnum):
 
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+
+_HOSTNAME = re.compile(
+    r"(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
+)
+_PROVIDER_SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 class Settings(BaseSettings):
@@ -81,6 +88,19 @@ class Settings(BaseSettings):
     tmdb_min_request_interval_seconds: float = Field(default=0.05, ge=0, le=10)
     tmdb_sync_pages: int = Field(default=1, ge=1, le=20)
 
+    # Phase 6 streaming availability. Deep links and subtitle source URLs are
+    # only accepted from explicitly allowlisted HTTPS hosts; everything else
+    # is dropped (default deny). Watch party access requires both the database
+    # policy flag and this server-side agreement allowlist.
+    streaming_regions: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["US"])
+    streaming_allowed_deep_link_hosts: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["www.themoviedb.org"]
+    )
+    streaming_allowed_subtitle_hosts: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    streaming_watch_party_allowed_slugs: Annotated[list[str], NoDecode] = Field(
+        default_factory=list
+    )
+
     @field_validator("tmdb_api_key", mode="before")
     @classmethod
     def _normalize_tmdb_api_key(cls, value: object) -> object:
@@ -108,6 +128,63 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @field_validator(
+        "streaming_regions",
+        "streaming_allowed_deep_link_hosts",
+        "streaming_allowed_subtitle_hosts",
+        "streaming_watch_party_allowed_slugs",
+        mode="before",
+    )
+    @classmethod
+    def _split_streaming_lists(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @field_validator("streaming_regions")
+    @classmethod
+    def _validate_streaming_regions(cls, value: list[str]) -> list[str]:
+        if not value:
+            raise ValueError("STREAMING_REGIONS must list at least one ISO 3166-1 alpha-2 code")
+        normalized: list[str] = []
+        for item in value:
+            candidate = item.strip().upper()
+            if not re.fullmatch(r"[A-Z]{2}", candidate):
+                raise ValueError(
+                    "STREAMING_REGIONS must contain uppercase ISO 3166-1 alpha-2 codes"
+                )
+            if candidate not in normalized:
+                normalized.append(candidate)
+        return normalized
+
+    @field_validator("streaming_allowed_deep_link_hosts", "streaming_allowed_subtitle_hosts")
+    @classmethod
+    def _validate_streaming_hosts(cls, value: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for item in value:
+            candidate = item.strip().lower().rstrip(".")
+            if not _HOSTNAME.fullmatch(candidate) or len(candidate) > 253:
+                raise ValueError(
+                    "Streaming host allowlists must contain bare hostnames without schemes"
+                )
+            if candidate not in normalized:
+                normalized.append(candidate)
+        return normalized
+
+    @field_validator("streaming_watch_party_allowed_slugs")
+    @classmethod
+    def _validate_streaming_slugs(cls, value: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for item in value:
+            candidate = item.strip().lower()
+            if not _PROVIDER_SLUG.fullmatch(candidate):
+                raise ValueError(
+                    "STREAMING_WATCH_PARTY_ALLOWED_SLUGS must contain lowercase provider slugs"
+                )
+            if candidate not in normalized:
+                normalized.append(candidate)
+        return normalized
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -160,6 +237,10 @@ class Settings(BaseSettings):
     @property
     def tmdb_configured(self) -> bool:
         return self.tmdb_api_key is not None
+
+    @property
+    def default_streaming_region(self) -> str:
+        return self.streaming_regions[0]
 
 
 @lru_cache(maxsize=1)

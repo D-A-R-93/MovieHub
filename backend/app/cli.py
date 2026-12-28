@@ -13,6 +13,7 @@ from app.db.engine import create_database_engine
 from app.db.session import create_session_factory
 from app.modules.audit.repository import AuditRepository
 from app.modules.catalog.sync import JobType, run_catalog_sync
+from app.modules.streaming.sync import run_availability_sync
 from app.modules.users.repository import UserRepository
 
 
@@ -37,6 +38,15 @@ def _build_parser() -> argparse.ArgumentParser:
         default="incremental",
         choices=("full", "incremental", "refresh"),
         help="Sync scope (default: incremental).",
+    )
+    availability = subcommands.add_parser(
+        "sync-availability",
+        help="Sync streaming availability from the configured metadata provider.",
+    )
+    availability.add_argument(
+        "--regions",
+        default=None,
+        help=("Comma-separated ISO 3166-1 alpha-2 codes (default: STREAMING_REGIONS)."),
     )
     return parser
 
@@ -109,6 +119,36 @@ async def sync_catalog(job_type: JobType, settings: Settings) -> int:
     return 0 if status == "succeeded" else 1
 
 
+async def sync_availability(regions: Sequence[str] | None, settings: Settings) -> int:
+    engine = create_database_engine(settings)
+    factory = create_session_factory(engine)
+    try:
+        async with factory() as session:
+            result = await run_availability_sync(session, settings, regions=regions)
+    finally:
+        await engine.dispose()
+
+    status = str(result.get("status", "unknown"))
+    if status == "not_configured":
+        print(
+            str(result.get("message", "Availability provider is not configured.")),
+            file=sys.stderr,
+        )
+        return 1
+    summary = (
+        f"Availability sync {status}: processed={result.get('items_processed', 0)} "
+        f"created={result.get('items_created', 0)} updated={result.get('items_updated', 0)} "
+        f"skipped={result.get('items_skipped', 0)} "
+        f"deactivated={result.get('items_deactivated', 0)} "
+        f"failed={result.get('items_failed', 0)}"
+    )
+    print(summary)
+    error_summary = result.get("error_summary")
+    if isinstance(error_summary, str) and error_summary:
+        print(f"Errors: {error_summary}", file=sys.stderr)
+    return 0 if status == "succeeded" else 1
+
+
 async def run(argv: Sequence[str] | None = None, *, settings: Settings | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -118,6 +158,12 @@ async def run(argv: Sequence[str] | None = None, *, settings: Settings | None = 
     if args.command == "sync-catalog":
         job_type: JobType = args.job_type
         return await sync_catalog(job_type, resolved_settings)
+    if args.command == "sync-availability":
+        raw_regions = args.regions
+        regions: list[str] | None = None
+        if raw_regions is not None:
+            regions = [item.strip() for item in str(raw_regions).split(",") if item.strip()]
+        return await sync_availability(regions, resolved_settings)
     parser.error(f"Unknown command: {args.command}")
     return 2
 

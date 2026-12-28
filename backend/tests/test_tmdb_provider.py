@@ -308,3 +308,54 @@ def test_fetch_season_rejects_invalid_inputs_without_requests(
         provider.fetch_season(external_id, season_number)
 
     assert client.calls == []
+
+
+def test_fetch_availability_requests_watch_providers_path() -> None:
+    provider, client = _provider(
+        {
+            (
+                "/movie/550/watch/providers",
+                None,
+            ): {
+                "id": 550,
+                "results": {
+                    "US": {
+                        "link": "https://www.themoviedb.org/movie/550/watch?locale=US",
+                        "flatrate": [
+                            {
+                                "provider_id": 8,
+                                "provider_name": "Netflix",
+                                "logo_path": "/netflix.jpg",
+                            }
+                        ],
+                    }
+                },
+            }
+        }
+    )
+
+    availability = provider.fetch_availability("movie", "550", ("US",))
+
+    assert client.calls == [("/movie/550/watch/providers", {})]
+    assert len(availability.offers) == 1
+    assert availability.offers[0].provider_name == "Netflix"
+    assert availability.offers[0].deep_link_url == (
+        "https://www.themoviedb.org/movie/550/watch?locale=US"
+    )
+
+
+def test_fetch_availability_validates_inputs_and_requires_configuration() -> None:
+    provider, client = _provider({})
+    for args in (
+        ("movie", "abc", ("US",)),
+        ("movie", "550", ()),
+        ("movie", "550", ("us",)),
+        ("movie", "550", ("USA",)),
+    ):
+        with pytest.raises(ProviderPayloadError):
+            provider.fetch_availability(args[0], args[1], args[2])  # type: ignore[arg-type]
+    assert client.calls == []
+
+    unconfigured = TmdbProvider(None, image_base_url=IMAGE_BASE)
+    with pytest.raises(ProviderNotConfiguredError, match="TMDB_API_KEY"):
+        unconfigured.fetch_availability("movie", "550", ("US",))

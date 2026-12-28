@@ -6,13 +6,16 @@ import { TitleDetailView } from "@/components/title/title-detail-view";
 import { getMessages } from "@/i18n/config";
 import { ApiError } from "@/lib/api/client";
 import type {
+  AvailabilityOffer,
   EpisodePage,
+  TitleAvailability,
   TitleCreditItem,
   TitleDetail,
 } from "@/lib/api/schemas";
 
 const hooks = vi.hoisted(() => ({
   useTitleDetail: vi.fn(),
+  useTitleAvailability: vi.fn(),
   useTitleCredits: vi.fn(),
   useTitleVideos: vi.fn(),
   useTitleExternalRatings: vi.fn(),
@@ -95,6 +98,42 @@ function movieDetail(overrides: Partial<TitleDetail> = {}): TitleDetail {
   };
 }
 
+function availabilityOffer(
+  overrides: Partial<AvailabilityOffer> = {},
+): AvailabilityOffer {
+  return {
+    id: "a1",
+    provider: {
+      id: "p1",
+      slug: "fixture-streamer",
+      name: "Fixture Streamer",
+      logo_url: null,
+      homepage_url: "https://fixture-streamer.test/",
+      integration_type: "deep_link",
+    },
+    region: "US",
+    offer_type: "flatrate",
+    quality: "hd",
+    deep_link_url:
+      "https://www.themoviedb.org/movie/603/watch?locale=US&provider=fixture-streamer",
+    available_from: null,
+    available_to: null,
+    last_verified_at: "2026-01-01T00:00:00Z",
+    playback: {
+      mode: "deep_link",
+      playable: true,
+      embed_allowed: false,
+      watch_party_allowed: false,
+      session_required: false,
+    },
+    ...overrides,
+  };
+}
+
+function availability(items: AvailabilityOffer[]): TitleAvailability {
+  return { title_id: "t1", region: "US", items };
+}
+
 function tvDetail(): TitleDetail {
   return movieDetail({
     id: "t2",
@@ -119,12 +158,14 @@ function tvDetail(): TitleDetail {
 describe("TitleDetailView", () => {
   beforeEach(() => {
     hooks.useTitleDetail.mockReset();
+    hooks.useTitleAvailability.mockReset();
     hooks.useTitleCredits.mockReset();
     hooks.useTitleVideos.mockReset();
     hooks.useTitleExternalRatings.mockReset();
     hooks.useTvShowSeasons.mockReset();
     hooks.useSeasonEpisodes.mockReset();
 
+    hooks.useTitleAvailability.mockReturnValue(query(availability([])));
     hooks.useTitleCredits.mockReturnValue(infinite([emptyPage]));
     hooks.useTitleVideos.mockReturnValue(query(emptyPage));
     hooks.useTitleExternalRatings.mockReturnValue(query(emptyPage));
@@ -344,6 +385,172 @@ describe("TitleDetailView", () => {
     expect(within(region!).getByText("It begins.")).toBeInTheDocument();
     expect(within(region!).getByText("Episode 1")).toBeInTheDocument();
     expect(within(region!).getByText("50 min")).toBeInTheDocument();
+  });
+
+  it("renders permitted where-to-watch offers and suppresses disallowed or unsafe ones", () => {
+    hooks.useTitleDetail.mockReturnValue(query(movieDetail()));
+    hooks.useTitleAvailability.mockReturnValue(
+      query(
+        availability([
+          availabilityOffer({
+            id: "a1",
+            playback: {
+              mode: "deep_link",
+              playable: true,
+              embed_allowed: false,
+              watch_party_allowed: true,
+              session_required: false,
+            },
+          }),
+          availabilityOffer({
+            id: "a2",
+            provider: {
+              id: "p2",
+              slug: "fixture-rental",
+              name: "Fixture Rental",
+              logo_url: null,
+              homepage_url: null,
+              integration_type: "manual",
+            },
+            offer_type: "rent",
+            quality: "unknown",
+            deep_link_url: "https://www.themoviedb.org/movie/603/watch?locale=US&rent=1",
+            playback: {
+              mode: "manual",
+              playable: true,
+              embed_allowed: false,
+              watch_party_allowed: false,
+              session_required: false,
+            },
+          }),
+          // Non-HTTPS links are suppressed even when the API says playable.
+          availabilityOffer({
+            id: "a3",
+            provider: {
+              id: "p3",
+              slug: "unsafe-link",
+              name: "Unsafe Link",
+              logo_url: null,
+              homepage_url: null,
+              integration_type: "deep_link",
+            },
+            deep_link_url: "javascript:alert(1)",
+          }),
+          // Providers the server marks non-playable never render.
+          availabilityOffer({
+            id: "a4",
+            provider: {
+              id: "p4",
+              slug: "blocked-partner",
+              name: "Blocked Partner",
+              logo_url: null,
+              homepage_url: null,
+              integration_type: "partner_api",
+            },
+            deep_link_url: null,
+            playback: {
+              mode: "partner_api",
+              playable: false,
+              embed_allowed: false,
+              watch_party_allowed: false,
+              session_required: true,
+            },
+          }),
+        ]),
+      ),
+    );
+
+    render(<TitleDetailView locale="en" identifier="the-matrix" messages={messages} />);
+
+    expect(screen.getByTestId("availability-region")).toHaveTextContent(
+      en.title.availabilityRegion.replace("{region}", "US"),
+    );
+    expect(screen.queryByTestId("playback-unavailable")).not.toBeInTheDocument();
+    const offers = screen.getAllByTestId("availability-offer");
+    expect(offers).toHaveLength(2);
+    expect(screen.queryByText("Unsafe Link")).not.toBeInTheDocument();
+    expect(screen.queryByText("Blocked Partner")).not.toBeInTheDocument();
+
+    expect(within(offers[0]!).getByText("Fixture Streamer")).toBeInTheDocument();
+    expect(
+      within(offers[0]!).getByText(en.title.offerTypeLabels.flatrate),
+    ).toBeInTheDocument();
+    expect(within(offers[0]!).getByText(en.title.qualityLabels.hd)).toBeInTheDocument();
+    expect(
+      within(offers[0]!).getByText(en.title.watchPartyEligible),
+    ).toBeInTheDocument();
+    const primaryLink = within(offers[0]!).getByRole("link", {
+      name: en.title.openOnProvider.replace("{provider}", "Fixture Streamer"),
+    });
+    expect(primaryLink).toHaveAttribute(
+      "href",
+      "https://www.themoviedb.org/movie/603/watch?locale=US&provider=fixture-streamer",
+    );
+    expect(primaryLink).toHaveAttribute("target", "_blank");
+    expect(primaryLink).toHaveAttribute("rel", "noopener noreferrer");
+
+    expect(within(offers[1]!).getByText("Fixture Rental")).toBeInTheDocument();
+    expect(within(offers[1]!).getByText(en.title.offerTypeLabels.rent)).toBeInTheDocument();
+    // Unknown quality renders no quality badge.
+    expect(
+      within(offers[1]!).queryByText(en.title.qualityLabels.sd),
+    ).not.toBeInTheDocument();
+    expect(
+      within(offers[1]!).queryByText(en.title.qualityLabels.hd),
+    ).not.toBeInTheDocument();
+    expect(
+      within(offers[1]!).queryByText(en.title.qualityLabels.uhd),
+    ).not.toBeInTheDocument();
+    expect(
+      within(offers[1]!).queryByText(en.title.watchPartyEligible),
+    ).not.toBeInTheDocument();
+    expect(
+      within(offers[1]!).getByRole("link", {
+        name: en.title.openOnProvider.replace("{provider}", "Fixture Rental"),
+      }),
+    ).toHaveAttribute("href", "https://www.themoviedb.org/movie/603/watch?locale=US&rent=1");
+
+    expect(screen.getByText(en.title.availabilityDisclaimer)).toBeInTheDocument();
+  });
+
+  it("shows a loading state while availability is pending", () => {
+    hooks.useTitleDetail.mockReturnValue(query(movieDetail()));
+    hooks.useTitleAvailability.mockReturnValue({
+      isPending: true,
+      isError: false,
+      isFetching: true,
+      refetch: vi.fn(),
+    });
+
+    render(<TitleDetailView locale="en" identifier="the-matrix" messages={messages} />);
+
+    const availabilitySection = screen.getByTestId("title-availability");
+    expect(within(availabilitySection).getByRole("status")).toHaveTextContent(
+      en.common.loading,
+    );
+    expect(screen.queryByTestId("playback-unavailable")).not.toBeInTheDocument();
+  });
+
+  it("renders an availability error with retry", async () => {
+    const refetch = vi.fn();
+    hooks.useTitleDetail.mockReturnValue(query(movieDetail()));
+    hooks.useTitleAvailability.mockReturnValue({
+      isPending: false,
+      isError: true,
+      isFetching: false,
+      refetch,
+      error: new ApiError({ status: 503, code: "unavailable", message: "down" }),
+    });
+
+    render(<TitleDetailView locale="en" identifier="the-matrix" messages={messages} />);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(en.title.availabilityError);
+    expect(screen.queryByTestId("playback-unavailable")).not.toBeInTheDocument();
+    await userEvent
+      .setup()
+      .click(within(alert).getByRole("button", { name: en.common.retry }));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 
   it("renders an honest not-found state for 404 responses", () => {

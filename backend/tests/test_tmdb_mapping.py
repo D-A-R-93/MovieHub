@@ -14,6 +14,7 @@ from app.integrations.tmdb.mapping import (
     parse_list_payload,
     parse_season_payload,
     parse_title_payload,
+    parse_watch_providers_payload,
 )
 
 IMAGE_BASE = "https://image.tmdb.org/t/p"
@@ -790,3 +791,138 @@ def test_image_url_rejects_invalid_paths(path: object) -> None:
 
 def test_image_url_builds_sized_url() -> None:
     assert image_url(f"{IMAGE_BASE}/", "/poster.jpg", "w500") == f"{IMAGE_BASE}/w500/poster.jpg"
+
+
+def _watch_providers_payload() -> dict[str, Any]:
+    return {
+        "id": 550,
+        "results": {
+            "US": {
+                "link": "https://www.themoviedb.org/movie/550/watch?locale=US",
+                "flatrate": [
+                    {
+                        "provider_id": 8,
+                        "provider_name": "Netflix",
+                        "logo_path": "/netflix.jpg",
+                        "display_priority": 1,
+                    },
+                    {
+                        "provider_id": 8,
+                        "provider_name": "Netflix",
+                        "logo_path": "/netflix.jpg",
+                        "display_priority": 1,
+                    },
+                ],
+                "rent": [
+                    {
+                        "provider_id": 2,
+                        "provider_name": "Apple TV",
+                        "logo_path": None,
+                        "display_priority": 2,
+                    }
+                ],
+                "free": [
+                    {
+                        "provider_id": 9,
+                        "provider_name": "Fixture Free",
+                        "logo_path": "/free.jpg",
+                        "display_priority": 3,
+                    }
+                ],
+                "ads": [
+                    {
+                        "provider_id": 10,
+                        "provider_name": "Fixture Ads",
+                        "logo_path": "/ads.jpg",
+                        "display_priority": 4,
+                    }
+                ],
+            },
+            "IR": {
+                "link": "https://www.themoviedb.org/movie/550/watch?locale=IR",
+                "buy": [
+                    {
+                        "provider_id": 11,
+                        "provider_name": "Fixture Buy",
+                        "logo_path": None,
+                        "display_priority": 5,
+                    }
+                ],
+            },
+            "DE": {
+                # Regions without a TMDB link are skipped rather than stored
+                # with a fabricated URL.
+                "flatrate": [
+                    {
+                        "provider_id": 8,
+                        "provider_name": "Netflix",
+                        "logo_path": "/netflix.jpg",
+                        "display_priority": 1,
+                    }
+                ]
+            },
+        },
+    }
+
+
+def test_parse_watch_providers_payload_builds_region_offers() -> None:
+    availability = parse_watch_providers_payload(
+        _watch_providers_payload(),
+        media_type="movie",
+        external_id="550",
+        regions=("US", "IR", "GB"),
+        image_base_url=IMAGE_BASE,
+    )
+
+    assert availability.media_type == "movie"
+    assert availability.external_id == "550"
+    offers = availability.offers
+    assert [(o.region, o.offer_type, o.provider_name) for o in offers] == [
+        ("US", "flatrate", "Netflix"),
+        ("US", "rent", "Apple TV"),
+        ("US", "free", "Fixture Free"),
+        ("US", "ads", "Fixture Ads"),
+        ("IR", "buy", "Fixture Buy"),
+    ]
+    netflix = offers[0]
+    assert netflix.provider_external_id == "8"
+    assert netflix.provider_logo_url == "https://image.tmdb.org/t/p/w92/netflix.jpg"
+    assert netflix.quality == "unknown"
+    assert netflix.deep_link_url == "https://www.themoviedb.org/movie/550/watch?locale=US"
+    apple_tv = offers[1]
+    assert apple_tv.provider_logo_url is None
+    assert offers[4].deep_link_url == "https://www.themoviedb.org/movie/550/watch?locale=IR"
+
+
+def test_parse_watch_providers_payload_validates_identity_and_skips_malformed() -> None:
+    with pytest.raises(ProviderPayloadError, match="does not match"):
+        parse_watch_providers_payload(
+            _watch_providers_payload(),
+            media_type="movie",
+            external_id="551",
+            regions=("US",),
+            image_base_url=IMAGE_BASE,
+        )
+
+    payload = {
+        "id": 550,
+        "results": {
+            "US": {
+                "link": "https://www.themoviedb.org/movie/550/watch?locale=US",
+                "flatrate": "not-a-list",
+                "rent": [
+                    {"provider_id": 2, "provider_name": "Fixture Rent", "logo_path": None},
+                    {"provider_id": "bad", "provider_name": "Skipped"},
+                    {"provider_id": 3, "provider_name": ""},
+                ],
+            }
+        },
+    }
+    availability = parse_watch_providers_payload(
+        payload,
+        media_type="movie",
+        external_id="550",
+        regions=("US", "us", "gb"),
+        image_base_url=IMAGE_BASE,
+    )
+    assert [o.provider_external_id for o in availability.offers] == ["2"]

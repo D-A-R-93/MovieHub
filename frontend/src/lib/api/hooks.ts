@@ -12,6 +12,7 @@ import {
   personDetailSchema,
   personPageSchema,
   seasonPageSchema,
+  titleAvailabilitySchema,
   titleCreditPageSchema,
   titleDetailSchema,
   titlePageSchema,
@@ -170,6 +171,23 @@ export function useTitleDetail(locale: Locale, identifier: string) {
         path: `/titles/${encodeIdentifier(identifier)}`,
         params: { locale },
         schema: titleDetailSchema,
+        signal,
+      }),
+  });
+}
+
+export function titleAvailabilityQueryKey(locale: Locale, identifier: string) {
+  return ["catalog", "title-availability", locale, identifier] as const;
+}
+
+export function useTitleAvailability(locale: Locale, identifier: string) {
+  return useQuery({
+    queryKey: titleAvailabilityQueryKey(locale, identifier),
+    staleTime: CATALOG_STALE_TIME,
+    queryFn: ({ signal }) =>
+      apiFetch({
+        path: `/titles/${encodeIdentifier(identifier)}/availability`,
+        schema: titleAvailabilitySchema,
         signal,
       }),
   });

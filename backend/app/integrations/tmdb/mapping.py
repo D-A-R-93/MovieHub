@@ -7,7 +7,11 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, cast
 
 from app.integrations.provider import (
+    AvailabilityQuality,
     MediaType,
+    OfferType,
+    ProviderAvailability,
+    ProviderAvailabilityOffer,
     ProviderCredit,
     ProviderEpisode,
     ProviderGenre,
@@ -649,4 +653,91 @@ def parse_season_payload(
         poster_url=image_url(image_base_url, payload.get("poster_path"), "w500"),
         translations=tuple(translations),
         episodes=episodes,
+    )
+
+
+_OFFER_TYPE_KEYS: tuple[tuple[str, OfferType], ...] = (
+    ("flatrate", "flatrate"),
+    ("rent", "rent"),
+    ("buy", "buy"),
+    ("free", "free"),
+    ("ads", "ads"),
+)
+_WATCH_REGION = re.compile(r"^[A-Z]{2}$")
+
+
+def parse_watch_providers_payload(
+    payload: Mapping[str, Any],
+    *,
+    media_type: MediaType,
+    external_id: str,
+    regions: tuple[str, ...],
+    image_base_url: str,
+) -> ProviderAvailability:
+    """Parse TMDB ``/watch/providers`` results into normalized offers.
+
+    TMDB exposes availability per region with one TMDB watch-page link per
+    region; there are no per-provider deep links in this payload. Offers are
+    returned with that region link and must still pass the server-side host
+    allowlist before they are stored or served.
+    """
+
+    payload_id = _numeric_id(payload.get("id"))
+    if payload_id != external_id:
+        raise ProviderPayloadError("TMDB watch providers response does not match the title.")
+    results = _payload_mapping(payload.get("results", {}), "watch provider results")
+    offers: list[ProviderAvailabilityOffer] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    for region in regions:
+        if not _WATCH_REGION.fullmatch(region):
+            continue
+        raw_region = results.get(region)
+        if not isinstance(raw_region, Mapping):
+            continue
+        region_mapping = cast(Mapping[str, Any], raw_region)
+        raw_link = region_mapping.get("link")
+        link = raw_link.strip() if isinstance(raw_link, str) else None
+        if not link:
+            # Without a permitted link the offer cannot be shown or stored.
+            continue
+        for key, offer_type in _OFFER_TYPE_KEYS:
+            raw_providers = region_mapping.get(key)
+            if not isinstance(raw_providers, list):
+                continue
+            for raw_provider in raw_providers:
+                if not isinstance(raw_provider, Mapping):
+                    continue
+                provider_mapping = cast(Mapping[str, Any], raw_provider)
+                try:
+                    provider_external_id = _numeric_id(provider_mapping.get("provider_id"))
+                except ProviderPayloadError:
+                    # Skip malformed provider entries instead of failing the title.
+                    continue
+                provider_name = _clean_text(provider_mapping.get("provider_name"), max_length=120)
+                if provider_name is None:
+                    continue
+                dedupe_key = (provider_external_id, region, offer_type, link)
+                if dedupe_key in seen:
+                    continue
+                seen.add(dedupe_key)
+                quality: AvailabilityQuality = "unknown"
+                offers.append(
+                    ProviderAvailabilityOffer(
+                        provider_external_id=provider_external_id,
+                        provider_name=provider_name,
+                        provider_logo_url=image_url(
+                            image_base_url,
+                            provider_mapping.get("logo_path"),
+                            "w92",
+                        ),
+                        region=region,
+                        offer_type=offer_type,
+                        quality=quality,
+                        deep_link_url=link,
+                    )
+                )
+    return ProviderAvailability(
+        media_type=media_type,
+        external_id=external_id,
+        offers=tuple(offers),
     )
