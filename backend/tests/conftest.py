@@ -37,6 +37,10 @@ def valid_settings_kwargs() -> dict[str, Any]:
         "jwt_secret": "unit-test-jwt-secret-0123456789abcdef",
         "cors_allowed_origins": [],
         "allowed_hosts": ["testserver"],
+        # Do not inherit a developer's local TMDB_API_KEY from the Compose
+        # environment; tests that exercise provider configuration pass it
+        # explicitly.
+        "tmdb_api_key": None,
     }
 
 

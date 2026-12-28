@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -16,6 +17,7 @@ from app.modules.catalog.sync import CatalogSyncService, JobType
 from tests.integration.catalog_helpers import (
     FakeCatalogProvider,
     base_catalog_provider,
+    breaking_bad_season_one,
     breaking_bad_title,
     fight_club_title,
 )
@@ -588,3 +590,44 @@ def test_concurrent_same_provider_and_job_type_is_rejected(
     assert provider.title_calls == []
     runs = fetch_all(database_url, "SELECT status FROM catalog_sync_runs")
     assert runs == [{"status": "running"}]
+
+
+def test_new_tv_show_with_only_existing_genres_and_people_persists_seasons(
+    auth_settings: Settings,
+) -> None:
+    database_url = auth_settings.database_url
+    seed_result = _run_sync(auth_settings, base_catalog_provider(), "incremental")
+    assert seed_result["status"] == "succeeded", seed_result
+
+    # Reuse the already-synced Drama/Crime genres and Bryan Cranston so no
+    # intermediate statement flushes the pending tv_shows subtype row before
+    # the first season insert. Season rows reference tv_shows.title_id.
+    base_show = breaking_bad_title()
+    shared_credit = base_show.credits[0]
+    second_show = replace(
+        base_show,
+        external_id="4242",
+        original_title="Second Show",
+        translations=(),
+        credits=(shared_credit,),
+        videos=(),
+        imdb_id=None,
+        seasons=base_show.seasons[:1],
+    )
+    provider = FakeCatalogProvider()
+    provider.set_list("tv_show", "popular", ["4242"])
+    provider.set_list("tv_show", "top_rated", ["4242"])
+    provider.add_title(second_show)
+    provider.add_season(breaking_bad_season_one(), external_id="4242")
+
+    result = _run_sync(auth_settings, provider, "incremental")
+
+    assert result["status"] == "succeeded", result
+    assert result["items_created"] == 1
+    assert result["items_failed"] == 0
+    rows = fetch_all(
+        database_url,
+        "SELECT t.slug, s.season_number FROM seasons s "
+        "JOIN titles t ON t.id = s.title_id WHERE t.slug = 'second-show-tv-4242'",
+    )
+    assert rows == [{"slug": "second-show-tv-4242", "season_number": 1}]

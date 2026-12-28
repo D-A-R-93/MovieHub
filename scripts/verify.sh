@@ -118,6 +118,22 @@ expect_match "Persian page declares dir=rtl" '<html[^>]*dir="rtl"' "$fa_html"
 expect_match "English page declares lang=en" '<html[^>]*lang="en"' "$en_html"
 expect_match "English page declares dir=ltr" '<html[^>]*dir="ltr"' "$en_html"
 
+attribution_pattern='This product uses the TMDB API but is not endorsed or certified by TMDB\.'
+expect_match "Persian page renders the TMDB attribution" "$attribution_pattern" "$fa_html"
+expect_match "English page renders the TMDB attribution" "$attribution_pattern" "$en_html"
+
+for route in /fa/search /en/search "/en/search?q=matrix" /fa/status /en/status /fa/titles/does-not-exist /en/people/does-not-exist; do
+  route_status="$(http_status "$BASE_URL$route")"
+  expect_eq "GET $route returns 200" "200" "$route_status"
+done
+
+fa_search_html="$(http_body "$BASE_URL/fa/search")"
+en_search_html="$(http_body "$BASE_URL/en/search")"
+expect_match "Persian search route declares lang=fa" '<html[^>]*lang="fa"' "$fa_search_html"
+expect_match "Persian search route declares dir=rtl" '<html[^>]*dir="rtl"' "$fa_search_html"
+expect_match "English search route declares lang=en" '<html[^>]*lang="en"' "$en_search_html"
+expect_match "English search route declares dir=ltr" '<html[^>]*dir="ltr"' "$en_search_html"
+
 redirect_info="$(curl --noproxy '*' --silent --show-error --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE_URL/")"
 redirect_status="${redirect_info%% *}"
 redirect_target="${redirect_info#* }"
@@ -129,6 +145,8 @@ fi
 
 unknown_status="$(http_status "$BASE_URL/zz")"
 expect_eq "Unknown locale route returns 404" "404" "$unknown_status"
+unknown_nested_status="$(http_status "$BASE_URL/zz/search")"
+expect_eq "Unknown locale nested route returns 404" "404" "$unknown_nested_status"
 
 echo
 if (( failures > 0 )); then

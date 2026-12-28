@@ -1,12 +1,59 @@
 {
   "meta": {
-    "title": "MovieHub | وضعیت زیرساخت",
-    "description": "بررسی موقت زیرساخت MovieHub برای آمادگی API، پایگاه‌داده و ردیس."
+    "title": "MovieHub | کشف فیلم و سریال",
+    "description": "کشف فیلم و سریال با جست‌وجوی دوزبانه و فهرست‌های سینمایی در MovieHub.",
+    "searchTitle": "جست‌وجو و کشف | MovieHub",
+    "searchDescription": "فیلم‌ها، سریال‌ها و افراد را به فارسی یا انگلیسی جست‌وجو کن و کاتالوگ را با فیلترها مرور کن.",
+    "titleDetailTitle": "جزئیات عنوان | MovieHub",
+    "titleDetailDescription": "بازیگران، عوامل، ویدیوهای رسمی، فصل‌ها، امتیازها و متادیتای یک عنوان را در MovieHub ببین.",
+    "personDetailTitle": "جزئیات شخص | MovieHub",
+    "personDetailDescription": "زندگی‌نامه، زمینهٔ فعالیت و آثار یک شخص را در MovieHub ببین.",
+    "statusTitle": "وضعیت سرویس | MovieHub",
+    "statusDescription": "آمادگی زندهٔ سرویس‌های MovieHub از طریق درگاه عمومی."
   },
-  "eyebrow": "فاز ۰ و ۱ · پی‌ریزی",
-  "heading": "زیرساخت MovieHub آمادهٔ ساخت است",
-  "intro": "این صفحه یک بررسی موقت زیرساخت است، نه رابط اصلی محصول. تجربهٔ تماشا و کشف فیلم در فازهای بعدی ساخته می‌شود.",
+  "brand": {
+    "name": "MovieHub",
+    "tagline": "کشف فیلم و سریال"
+  },
   "localeSwitchLabel": "English",
+  "nav": {
+    "primary": "ناوبری اصلی",
+    "home": "خانه",
+    "search": "کاوش",
+    "movies": "فیلم‌ها",
+    "tvShows": "سریال‌ها",
+    "status": "وضعیت سرویس",
+    "skipToContent": "رفتن به محتوای اصلی",
+    "localeSwitchAria": "تغییر زبان به انگلیسی"
+  },
+  "common": {
+    "loading": "در حال بارگذاری…",
+    "retry": "تلاش دوباره",
+    "backHome": "بازگشت به خانه",
+    "backToSearch": "بازگشت به کاوش",
+    "viewAll": "مشاهدهٔ همه",
+    "loadMore": "بیشتر",
+    "movie": "فیلم",
+    "tvShow": "سریال",
+    "rating": "امتیاز",
+    "votes": "رأی",
+    "year": "سال",
+    "minutesShort": "دقیقه",
+    "originalTitle": "عنوان اصلی",
+    "releaseDate": "تاریخ انتشار",
+    "runtime": "مدت",
+    "seasons": "فصل",
+    "episodes": "قسمت",
+    "status": "وضعیت",
+    "unknown": "نامشخص"
+  },
+  "footer": {
+    "tagline": "کشف فیلم و سریال با احترام به حقوق محتوا.",
+    "rights": "فقط متادیتا برای کشف — بدون میزبانی یا بازپخش ویدیو.",
+    "attribution": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+    "attributionNote": "تصاویر و متادیتا از TMDB و منابع مجاز ارائه می‌شوند. MovieHub فیلم یا سریال را میزبانی یا پخش نمی‌کند.",
+    "nav": "ناوبری پانویس"
+  },
   "status": {
     "title": "آمادگی سرویس‌ها",
     "description": "وضعیت زندهٔ API، پایگاه‌داده و ردیس از طریق یک درگاه واحد.",
@@ -26,22 +73,155 @@
     "database": "PostgreSQL",
     "redis": "Redis"
   },
-  "foundation": {
-    "title": "این مرحله چه چیزی را پایه‌گذاری می‌کند؟",
-    "items": [
-      {
-        "title": "FastAPI",
-        "description": "بررسی سلامت، قالب یکدست خطاها، ردیابی درخواست‌ها و پیکربندی اعتبارسنجی‌شده."
-      },
-      {
-        "title": "PostgreSQL + Redis",
-        "description": "اتصال‌های async، بررسی آمادگی و منابع جداگانه برای آزمون‌ها."
-      },
-      {
-        "title": "Next.js",
-        "description": "مسیرهای فارسی و انگلیسی با جهت درست راست‌به‌چپ و چپ‌به‌راست."
-      }
-    ]
+  "statusPage": {
+    "eyebrow": "عیب‌یابی",
+    "heading": "آمادگی سرویس‌ها",
+    "intro": "وضعیت زندهٔ سرویس‌های MovieHub از طریق درگاه عمومی. این صفحهٔ عیب‌یابی جدا از تجربهٔ کاتالوگ است."
   },
-  "footer": "وضعیت زیرساخت MovieHub · فاز ۰ و ۱"
+  "home": {
+    "eyebrow": "کشف · تماشای بعدی · اشتراک‌گذاری",
+    "heading": "داستان بعدی‌ات را روی پرده پیدا کن",
+    "intro": "فیلم‌ها و سریال‌ها را به فارسی یا انگلیسی جست‌وجو کن، با فیلترهای دقیق کاوش کن و بازیگران، عوامل و فصل‌ها را ببین.",
+    "searchLabel": "جست‌وجوی فیلم و سریال",
+    "searchPlaceholder": "جست‌وجوی عنوان به فارسی یا انگلیسی",
+    "searchSubmit": "جست‌وجو",
+    "browseMovies": "مرور فیلم‌ها",
+    "browseTvShows": "مرور سریال‌ها",
+    "heroAttribution": "متادیتا و تصاویر از TMDB",
+    "emptyTitle": "کاتالوگ در انتظار نخستین عنوان‌هاست",
+    "emptyDescription": "هنوز فیلم یا سریالی همگام‌سازی نشده است. پس از اجرای همگام‌سازی کاتالوگ TMDB، عنوان‌های محبوب اینجا نمایش داده می‌شوند. MovieHub هرگز این فضا را با داده‌های ساختگی پر نمی‌کند.",
+    "emptyAction": "رفتن به کاوش",
+    "rails": {
+      "popularMovies": "فیلم‌های محبوب",
+      "popularTv": "سریال‌های محبوب",
+      "topRatedMovies": "فیلم‌های برتر",
+      "topRatedTv": "سریال‌های برتر"
+    },
+    "railError": "بارگذاری این ردیف ممکن نشد.",
+    "railEmpty": "هنوز عنوانی در این ردیف نیست."
+  },
+  "search": {
+    "eyebrow": "کاوش",
+    "heading": "جست‌وجو و کشف",
+    "intro": "عنوان‌ها یا افراد را با تطبیق هوشمند فارسی و عربی جست‌وجو کن یا کاتالوگ را با فیلترها مرور کن.",
+    "tabsLabel": "حوزهٔ جست‌وجو",
+    "tabs": {
+      "titles": "عنوان‌ها",
+      "people": "افراد"
+    },
+    "queryLabel": "عبارت جست‌وجو",
+    "queryPlaceholder": "نام فیلم، سریال یا شخص",
+    "submit": "جست‌وجو",
+    "clear": "پاک کردن",
+    "filters": {
+      "legend": "فیلترها",
+      "kind": "نوع",
+      "kindAll": "همهٔ انواع",
+      "genre": "ژانر",
+      "genreAll": "همهٔ ژانرها",
+      "yearFrom": "از سال",
+      "yearTo": "تا سال",
+      "minRating": "حداقل امتیاز",
+      "ratingAny": "هر امتیازی",
+      "ratingOption": "{value}+",
+      "language": "زبان اصلی",
+      "languagePlaceholder": "مثلاً en یا fa",
+      "genresError": "بارگذاری ژانرها ممکن نشد.",
+      "sort": "ترتیب",
+      "sortRelevance": "مرتبط‌ترین",
+      "sortPopularity": "محبوب‌ترین",
+      "sortRating": "بالاترین امتیاز",
+      "sortReleaseDate": "جدیدترین"
+    },
+    "results": {
+      "titlesHeading": "عنوان‌ها",
+      "browseHeading": "مرور کاتالوگ",
+      "peopleHeading": "افراد",
+      "loadingLabel": "در حال بارگذاری نتایج…",
+      "emptyTitle": "عنوانی پیدا نشد",
+      "emptyDescription": "املای دیگری را امتحان کن، یک فیلتر را بردار یا حوزهٔ جست‌وجو را تغییر بده.",
+      "emptyQueryTitle": "هنوز عنوانی در این نما نیست",
+      "emptyQueryDescription": "کاتالوگ عنوانی با این معیارها ندارد. پس از همگام‌سازی کاتالوگ، نتایج اینجا نمایش داده می‌شوند.",
+      "peopleEmptyTitle": "شخصی پیدا نشد",
+      "peopleEmptyDescription": "هیچ فردی با این نام مطابقت ندارد. نام کوتاه‌تری یا املای دیگری را امتحان کن.",
+      "peopleQueryEmptyTitle": "جست‌وجوی افراد",
+      "peopleQueryEmptyDescription": "نامی وارد کن تا بازیگران، کارگردانان و عوامل را پیدا کنی.",
+      "errorTitle": "بارگذاری نتایج ممکن نشد",
+      "errorDescription": "سرویس کاتالوگ پاسخ مورد انتظار را نداد. وضعیت سرویس را بررسی کن و دوباره تلاش کن.",
+      "invalidFiltersTitle": "این فیلترها معتبر نیستند",
+      "invalidQuery": "عبارت جست‌وجو حداکثر ۲۰۰ نویسه باشد.",
+      "invalidYear": "سالی بین ۱۸۷۰ تا ۲۱۰۰ وارد کن.",
+      "invalidYearRange": "سال شروع باید کمتر از یا مساوی سال پایان باشد.",
+      "invalidLanguage": "کد زبان ۲ تا ۱۰ حرفی مثل en یا fa وارد کن.",
+      "invalidRating": "امتیازی بین ۰ تا ۱۰ انتخاب کن.",
+      "resetAction": "پاک کردن همه",
+      "loadMore": "نتایج بیشتر",
+      "endOfResults": "به پایان نتایج رسیدی."
+    }
+  },
+  "title": {
+    "eyebrowMovie": "فیلم",
+    "eyebrowTv": "سریال",
+    "overviewHeading": "خلاصه",
+    "noOverview": "هنوز خلاصه‌ای ثبت نشده است.",
+    "genresHeading": "ژانرها",
+    "detailsHeading": "جزئیات",
+    "languageLabel": "زبان اصلی",
+    "lastAirDate": "آخرین تاریخ پخش",
+    "watchHeading": "کجا ببینیم؟",
+    "watchUnavailableTitle": "پخش هنوز متصل نشده است",
+    "watchUnavailableDescription": "هیچ سرویس پخش مجازی پیکربندی نشده است. MovieHub سایت‌های پخش را نمی‌خراشد، ویدیو میزبانی نمی‌کند و محافظت DRM را دور نمی‌زند؛ پیوندهای پخش رسمی فقط زمانی اینجا نمایش داده می‌شوند که ارائه‌دهندهٔ مجاز متصل شود.",
+    "creditsHeading": "بازیگران و عوامل",
+    "castHeading": "بازیگران",
+    "crewHeading": "عوامل",
+    "noCredits": "هنوز عاملی برای این عنوان همگام‌سازی نشده است.",
+    "loadMoreCredits": "عوامل بیشتر",
+    "videosHeading": "ویدیوهای رسمی",
+    "officialVideo": "رسمی",
+    "openVideo": "بازکردن ویدیو",
+    "noVideos": "هیچ ویدیوی رسمی موجود نیست.",
+    "seasonsHeading": "فصل‌ها و قسمت‌ها",
+    "noSeasons": "هنوز فصلی برای این سریال همگام‌سازی نشده است.",
+    "seasonLabel": "فصل {number}",
+    "episodeLabel": "قسمت {number}",
+    "episodeRuntime": "{minutes} دقیقه",
+    "episodesEmpty": "هیچ قسمتی برای این فصل موجود نیست.",
+    "episodesError": "بارگذاری قسمت‌ها ممکن نشد.",
+    "seasonToggleAria": "نمایش قسمت‌های {season}",
+    "externalRatingsHeading": "امتیاز از منابع",
+    "noExternalRatings": "هنوز امتیاز خارجی موجود نیست.",
+    "sourceLink": "منبع",
+    "notFoundTitle": "عنوان پیدا نشد",
+    "notFoundDescription": "ممکن است این عنوان ادغام، حذف شده باشد یا هرگز در کاتالوگ نبوده باشد.",
+    "errorTitle": "بارگذاری این عنوان ممکن نشد",
+    "errorDescription": "سرویس کاتالوگ پاسخ مورد انتظار را نداد. وضعیت سرویس را بررسی کن و دوباره تلاش کن.",
+    "loadingLabel": "در حال بارگذاری عنوان…",
+    "statusValues": {
+      "announced": "اعلام‌شده",
+      "in_production": "در حال تولید",
+      "post_production": "پس از تولید",
+      "released": "منتشرشده",
+      "returning_series": "در حال پخش",
+      "ended": "پایان‌یافته",
+      "canceled": "لغوشده"
+    }
+  },
+  "person": {
+    "eyebrow": "شخص",
+    "biographyHeading": "زندگی‌نامه",
+    "noBiography": "هنوز زندگی‌نامه‌ای برای این شخص ثبت نشده است.",
+    "detailsHeading": "جزئیات",
+    "department": "شناخته‌شده برای",
+    "birthday": "زاده",
+    "deathday": "درگذشت",
+    "placeOfBirth": "محل تولد",
+    "creditsHeading": "آثار",
+    "noCredits": "هنوز اثری به این شخص نسبت داده نشده است.",
+    "loadMoreCredits": "آثار بیشتر",
+    "notFoundTitle": "شخص پیدا نشد",
+    "notFoundDescription": "ممکن است این شخص ادغام، حذف شده باشد یا هرگز در کاتالوگ نبوده باشد.",
+    "errorTitle": "بارگذاری این شخص ممکن نشد",
+    "errorDescription": "سرویس کاتالوگ پاسخ مورد انتظار را نداد. وضعیت سرویس را بررسی کن و دوباره تلاش کن.",
+    "loadingLabel": "در حال بارگذاری شخص…"
+  }
 }

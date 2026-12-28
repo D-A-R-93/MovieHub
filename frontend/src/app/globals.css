@@ -20,15 +20,19 @@
   --accent: oklch(0.24 0.018 264);
   --accent-foreground: oklch(0.96 0.006 260);
   --destructive: oklch(0.62 0.21 25);
+  --success: oklch(0.76 0.14 158);
+  --warning: oklch(0.82 0.14 78);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 14%);
   --ring: oklch(0.78 0.1 84 / 70%);
+  --surface: oklch(0.145 0.013 264);
+  --surface-strong: oklch(0.19 0.015 264);
 }
 
 @theme inline {
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Tahoma, "Noto Sans Arabic",
-    "Vazirmatn", sans-serif;
+    "Vazirmatn", "Noto Sans Arabic", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Tahoma, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -44,9 +48,13 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-surface: var(--surface);
+  --color-surface-strong: var(--surface-strong);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -60,9 +68,55 @@
 
   html {
     @apply bg-background;
+    scroll-behavior: smooth;
   }
 
   body {
     @apply bg-background text-foreground;
+    background-image:
+      radial-gradient(ellipse 80% 45% at 50% -12%, oklch(0.84 0.11 83 / 10%), transparent 65%),
+      radial-gradient(ellipse 45% 35% at 100% 0%, oklch(0.45 0.12 265 / 10%), transparent 70%);
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    background: oklch(0.84 0.11 83 / 30%);
+    color: var(--foreground);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  .scrollbar-subtle {
+    scrollbar-color: oklch(1 0 0 / 22%) transparent;
+    scrollbar-width: thin;
+  }
+
+  .scrollbar-subtle::-webkit-scrollbar {
+    height: 0.5rem;
+  }
+
+  .scrollbar-subtle::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background: oklch(1 0 0 / 18%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

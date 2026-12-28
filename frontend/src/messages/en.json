@@ -1,12 +1,59 @@
 {
   "meta": {
-    "title": "MovieHub | Foundation status",
-    "description": "A temporary MovieHub infrastructure check covering API, database, and Redis readiness."
+    "title": "MovieHub | Movie and TV discovery",
+    "description": "Discover movies and TV series with bilingual search and cinematic catalogs on MovieHub.",
+    "searchTitle": "Search and discover | MovieHub",
+    "searchDescription": "Search movies, TV series, and people in Persian or English and browse the catalog with filters.",
+    "titleDetailTitle": "Title details | MovieHub",
+    "titleDetailDescription": "View cast, crew, official videos, seasons, ratings, and metadata for a title on MovieHub.",
+    "personDetailTitle": "Person details | MovieHub",
+    "personDetailDescription": "View biography, known-for details, and credits for a person on MovieHub.",
+    "statusTitle": "Service status | MovieHub",
+    "statusDescription": "Live readiness for MovieHub services through the public origin."
   },
-  "eyebrow": "Phase 0–1 · Foundation",
-  "heading": "The groundwork for MovieHub is in place",
-  "intro": "This is a temporary infrastructure check, not the product interface. The cinematic discovery and viewing experience arrives in later phases.",
+  "brand": {
+    "name": "MovieHub",
+    "tagline": "Movie and TV discovery"
+  },
   "localeSwitchLabel": "فارسی",
+  "nav": {
+    "primary": "Primary navigation",
+    "home": "Home",
+    "search": "Explore",
+    "movies": "Movies",
+    "tvShows": "TV series",
+    "status": "Service status",
+    "skipToContent": "Skip to main content",
+    "localeSwitchAria": "Switch language to Persian"
+  },
+  "common": {
+    "loading": "Loading…",
+    "retry": "Try again",
+    "backHome": "Back to home",
+    "backToSearch": "Back to explore",
+    "viewAll": "View all",
+    "loadMore": "Load more",
+    "movie": "Movie",
+    "tvShow": "TV series",
+    "rating": "Rating",
+    "votes": "votes",
+    "year": "Year",
+    "minutesShort": "min",
+    "originalTitle": "Original title",
+    "releaseDate": "Release date",
+    "runtime": "Runtime",
+    "seasons": "Seasons",
+    "episodes": "Episodes",
+    "status": "Status",
+    "unknown": "Unknown"
+  },
+  "footer": {
+    "tagline": "Discover movies and TV series with respect for content rights.",
+    "rights": "Metadata discovery only — no video hosting or redistribution.",
+    "attribution": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+    "attributionNote": "Artwork and metadata are provided by TMDB and authorized sources. MovieHub does not host or stream titles.",
+    "nav": "Footer navigation"
+  },
   "status": {
     "title": "Service readiness",
     "description": "Live status for the API, database, and Redis through one origin.",
@@ -26,22 +73,155 @@
     "database": "PostgreSQL",
     "redis": "Redis"
   },
-  "foundation": {
-    "title": "What this milestone establishes",
-    "items": [
-      {
-        "title": "FastAPI",
-        "description": "Health endpoints, consistent error envelopes, request tracing, and validated configuration."
-      },
-      {
-        "title": "PostgreSQL + Redis",
-        "description": "Async connectivity, readiness probes, and isolated test resources."
-      },
-      {
-        "title": "Next.js",
-        "description": "Persian and English routes with correct right-to-left and left-to-right document direction."
-      }
-    ]
+  "statusPage": {
+    "eyebrow": "Diagnostics",
+    "heading": "Service readiness",
+    "intro": "Live readiness for the MovieHub services through the public origin. This diagnostics page is separate from the catalog experience."
   },
-  "footer": "MovieHub infrastructure status · Phase 0–1"
+  "home": {
+    "eyebrow": "Discover · Watch later · Share",
+    "heading": "Find your next story on screen",
+    "intro": "Search movies and TV series in Persian or English, explore with precise filters, and inspect cast, crew, and season details.",
+    "searchLabel": "Search movies and TV series",
+    "searchPlaceholder": "Search titles in Persian or English",
+    "searchSubmit": "Search",
+    "browseMovies": "Browse movies",
+    "browseTvShows": "Browse TV series",
+    "heroAttribution": "Metadata and artwork via TMDB",
+    "emptyTitle": "The catalog is waiting for its first titles",
+    "emptyDescription": "No synced movies or TV series are available yet. Once an operator runs the TMDB catalog sync, popular titles will appear here. MovieHub will never fill this space with placeholder catalog data.",
+    "emptyAction": "Open explore",
+    "rails": {
+      "popularMovies": "Popular movies",
+      "popularTv": "Popular TV series",
+      "topRatedMovies": "Top rated movies",
+      "topRatedTv": "Top rated TV series"
+    },
+    "railError": "This row could not be loaded.",
+    "railEmpty": "No titles in this row yet."
+  },
+  "search": {
+    "eyebrow": "Explore",
+    "heading": "Search and discover",
+    "intro": "Search titles or people with Persian and Arabic-aware matching, or browse the catalog with filters.",
+    "tabsLabel": "Search scope",
+    "tabs": {
+      "titles": "Titles",
+      "people": "People"
+    },
+    "queryLabel": "Search query",
+    "queryPlaceholder": "Title or person name",
+    "submit": "Search",
+    "clear": "Clear",
+    "filters": {
+      "legend": "Filters",
+      "kind": "Type",
+      "kindAll": "All types",
+      "genre": "Genre",
+      "genreAll": "All genres",
+      "yearFrom": "Year from",
+      "yearTo": "Year to",
+      "minRating": "Minimum rating",
+      "ratingAny": "Any rating",
+      "ratingOption": "{value}+",
+      "language": "Original language",
+      "languagePlaceholder": "e.g. en or fa",
+      "genresError": "Genres could not be loaded.",
+      "sort": "Sort by",
+      "sortRelevance": "Relevance",
+      "sortPopularity": "Popularity",
+      "sortRating": "Rating",
+      "sortReleaseDate": "Newest"
+    },
+    "results": {
+      "titlesHeading": "Titles",
+      "browseHeading": "Browse the catalog",
+      "peopleHeading": "People",
+      "loadingLabel": "Loading results…",
+      "emptyTitle": "No titles found",
+      "emptyDescription": "Try a different spelling, remove a filter, or switch the search scope.",
+      "emptyQueryTitle": "No titles in this view yet",
+      "emptyQueryDescription": "The catalog has no titles matching these criteria. Once catalog sync runs, results will appear here.",
+      "peopleEmptyTitle": "No people found",
+      "peopleEmptyDescription": "No people match this name. Try a shorter name or a different spelling.",
+      "peopleQueryEmptyTitle": "Search for people",
+      "peopleQueryEmptyDescription": "Enter a name to find actors, directors, and crew.",
+      "errorTitle": "Results could not be loaded",
+      "errorDescription": "The catalog service did not respond as expected. Check the service status and try again.",
+      "invalidFiltersTitle": "Those filters are not valid",
+      "invalidQuery": "Keep the search query to 200 characters or fewer.",
+      "invalidYear": "Enter a year between 1870 and 2100.",
+      "invalidYearRange": "The starting year must be less than or equal to the ending year.",
+      "invalidLanguage": "Use a 2 to 10 letter language code such as en or fa.",
+      "invalidRating": "Choose a rating between 0 and 10.",
+      "resetAction": "Reset all",
+      "loadMore": "Load more results",
+      "endOfResults": "You have reached the end of the results."
+    }
+  },
+  "title": {
+    "eyebrowMovie": "Movie",
+    "eyebrowTv": "TV series",
+    "overviewHeading": "Overview",
+    "noOverview": "No overview is available yet.",
+    "genresHeading": "Genres",
+    "detailsHeading": "Details",
+    "languageLabel": "Original language",
+    "lastAirDate": "Last air date",
+    "watchHeading": "Where to watch",
+    "watchUnavailableTitle": "Playback is not connected yet",
+    "watchUnavailableDescription": "No authorized streaming provider is configured. MovieHub does not scrape streaming sites, host video, or bypass DRM; official playback links will appear here only when a permitted provider is connected.",
+    "creditsHeading": "Cast and crew",
+    "castHeading": "Cast",
+    "crewHeading": "Crew",
+    "noCredits": "No credits have been synced for this title yet.",
+    "loadMoreCredits": "Load more credits",
+    "videosHeading": "Official videos",
+    "officialVideo": "Official",
+    "openVideo": "Open video",
+    "noVideos": "No official videos are available.",
+    "seasonsHeading": "Seasons and episodes",
+    "noSeasons": "No seasons have been synced for this series yet.",
+    "seasonLabel": "Season {number}",
+    "episodeLabel": "Episode {number}",
+    "episodeRuntime": "{minutes} min",
+    "episodesEmpty": "No episodes are available for this season.",
+    "episodesError": "Episodes could not be loaded.",
+    "seasonToggleAria": "Show episodes for {season}",
+    "externalRatingsHeading": "Ratings from sources",
+    "noExternalRatings": "No external ratings are available yet.",
+    "sourceLink": "Source",
+    "notFoundTitle": "Title not found",
+    "notFoundDescription": "This title may have been merged, removed, or never existed in the catalog.",
+    "errorTitle": "This title could not be loaded",
+    "errorDescription": "The catalog service did not respond as expected. Check the service status and try again.",
+    "loadingLabel": "Loading title…",
+    "statusValues": {
+      "announced": "Announced",
+      "in_production": "In production",
+      "post_production": "Post-production",
+      "released": "Released",
+      "returning_series": "Returning series",
+      "ended": "Ended",
+      "canceled": "Canceled"
+    }
+  },
+  "person": {
+    "eyebrow": "Person",
+    "biographyHeading": "Biography",
+    "noBiography": "No biography is available for this person yet.",
+    "detailsHeading": "Details",
+    "department": "Known for",
+    "birthday": "Born",
+    "deathday": "Died",
+    "placeOfBirth": "Place of birth",
+    "creditsHeading": "Credits",
+    "noCredits": "No titles are credited to this person yet.",
+    "loadMoreCredits": "Load more credits",
+    "notFoundTitle": "Person not found",
+    "notFoundDescription": "This person may have been merged, removed, or never existed in the catalog.",
+    "errorTitle": "This person could not be loaded",
+    "errorDescription": "The catalog service did not respond as expected. Check the service status and try again.",
+    "loadingLabel": "Loading person…"
+  }
 }

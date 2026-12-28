@@ -494,6 +494,7 @@ class CatalogSyncService:
             movie.revenue = provider_title.revenue
         else:
             tv_show = await self._session.get(TvShow, title.id)
+            created = tv_show is None
             if tv_show is None:
                 tv_show = TvShow(title_id=title.id)
                 self._session.add(tv_show)
@@ -501,6 +502,12 @@ class CatalogSyncService:
             tv_show.number_of_seasons = provider_title.number_of_seasons
             tv_show.number_of_episodes = provider_title.number_of_episodes
             tv_show.in_production = provider_title.in_production
+            if created:
+                # Season rows reference tv_shows.title_id. Flush the new subtype
+                # row now so a title that reuses already-synced genres and people
+                # (causing no other intermediate flush) cannot insert seasons ahead
+                # of it and violate the foreign key.
+                await self._session.flush()
 
     async def _sync_title_translations(
         self,
