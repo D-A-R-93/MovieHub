@@ -1,15 +1,16 @@
 # MovieHub
 
-MovieHub is a Persian-first (RTL), bilingual (English LTR) movie and TV discovery and social platform. This repository currently contains **Phases 0–3**: the architecture, database design, a running infrastructure foundation, the authentication/user-management foundation, and the TMDB-backed catalog foundation (schema, sync service, provider adapter, and public read API). Search/filter discovery, streaming sources/player, personalization, Watch Party, social features, admin UI, and Telegram integration are not implemented yet — they arrive phase by phase (see [docs/roadmap.md](docs/roadmap.md)).
+MovieHub is a Persian-first (RTL), bilingual (English LTR) movie and TV discovery and social platform. This repository currently contains **Phases 0–4**: the architecture, database design, a running infrastructure foundation, the authentication/user-management foundation, the TMDB-backed catalog foundation (schema, sync service, provider adapter, and public read API), and the search/filter discovery backend (PostgreSQL full-text/trigram indexes, search/people endpoints, and browse filters). Catalog/search UI pages, streaming sources/player, personalization, Watch Party, social features, admin UI, and Telegram integration are not implemented yet — they arrive phase by phase (see [docs/roadmap.md](docs/roadmap.md)).
 
-> **Content rights and TMDB attribution:** MovieHub never assumes that metadata providers grant streaming or redistribution rights. It does not scrape unauthorized streaming sites, proxy protected video, circumvent DRM, or redistribute copyrighted media. Phase 3 stores only metadata, artwork URLs, and official video references (trailers/clips) obtained through the TMDB API; metadata is not permission to stream full titles. This product uses the TMDB API but is not endorsed or certified by TMDB. No provider credentials belong in this repository, frontend code, or logs.
+> **Content rights and TMDB attribution:** MovieHub never assumes that metadata providers grant streaming or redistribution rights. It does not scrape unauthorized streaming sites, proxy protected video, circumvent DRM, or redistribute copyrighted media. Catalog phases store only metadata, artwork URLs, and official video references (trailers/clips) obtained through the TMDB API; metadata is not permission to stream full titles. This product uses the TMDB API but is not endorsed or certified by TMDB. No provider credentials belong in this repository, frontend code, or logs.
 
-## What runs today (Phases 0–3)
+## What runs today (Phases 0–4)
 
 - **One browser origin:** Nginx on `http://localhost:8080` routes `/api/*` and `/health/*` to FastAPI and everything else to Next.js.
 - **Backend:** FastAPI (Python 3.13) with typed settings, structured JSON logs, request IDs, allowed-host checks, explicit CORS, uniform error envelopes, `/health/live` and `/health/ready`.
 - **Identity and users (Phase 2):** Alembic revision `0001_identity_audit` creates `users`, `user_profiles`, `user_preferences`, `user_identities`, `auth_sessions`, and `audit_logs`. Layered `auth`, `users`, and `audit` modules under `backend/app/modules/` provide registration, login, refresh rotation with reuse detection, logout, CSRF-protected cookie auth (Bearer supported for non-browser clients), profile/preferences updates, account deletion/anonymization, Redis-backed hashed rate limiting, and audit logging.
-- **Catalog and TMDB integration (Phase 3):** Alembic revision `0002_catalog` creates the catalog tables (`titles`, `movies`, `tv_shows`, translations, genres, people, credits, seasons, episodes, external IDs, external ratings, videos, `catalog_sync_runs`) plus `user_favorites`, `user_favorite_genres`, and `user_favorite_people`. A server-side TMDB adapter (`app/integrations/tmdb/`) sits behind a normalized provider interface, and `app/modules/catalog/` provides idempotent sync (full/incremental/refresh) plus public read endpoints for titles, movies, TV shows, seasons, episodes, genres, people, credits, external ratings, and videos. No catalog frontend UI exists yet.
+- **Catalog and TMDB integration (Phase 3):** Alembic revision `0002_catalog` creates the catalog tables (`titles`, `movies`, `tv_shows`, translations, genres, people, credits, seasons, episodes, external IDs, external ratings, videos, `catalog_sync_runs`) plus `user_favorites`, `user_favorite_genres`, and `user_favorite_people`. A server-side TMDB adapter (`app/integrations/tmdb/`) sits behind a normalized provider interface, and `app/modules/catalog/` provides idempotent sync (full/incremental/refresh) plus public read endpoints for titles, movies, TV shows, seasons, episodes, genres, people, credits, external ratings, and videos.
+- **Search and discovery backend (Phase 4):** Alembic revision `0003_search_indexes` enables `pg_trgm`, creates the immutable SQL normalizer `mh_search_normalize(text)` (NFKD decomposition plus diacritic/harakat/tatweel/ZWNJ/bidi-control removal, Arabic-to-Persian letter folding, lowercasing, whitespace collapse), and adds 9 GIN full-text/trigram indexes on original and localized title/person names and title overviews. Public endpoints `GET /api/v1/search` and `GET /api/v1/search/people` rank results by relevance (with locale weights and exact-title boosts) or browse sort allowlists; `GET /api/v1/titles`, `/movies`, and `/tv-shows` add filters for genre, year range, minimum rating, original language, and kind. Query construction is fully parameterized, cursors are bound to the request context by a fingerprint, and Persian/Arabic normalization is mirrored in Python with a database parity test. No catalog/search frontend UI exists yet.
 - **Worker:** Celery worker and beat against Redis (logical DBs 1 and 2) with `system.ping` and `catalog.sync_tmdb` tasks; beat has no scheduled jobs yet.
 - **Data:** PostgreSQL 17 (with an isolated `moviehub_test` database for integration tests) and Redis 7.4 with AOF on named volumes. Only Nginx is published to the host.
 - **Frontend:** Next.js 16 App Router, TypeScript strict, Tailwind CSS v4, shadcn/ui configuration, TanStack Query provider, and a minimal bilingual infrastructure status shell at `/fa` (default, RTL) and `/en` (LTR). It is not the Phase 5 product UI and shows no fake catalog.
@@ -23,7 +24,7 @@ Prerequisites: Docker Engine/Desktop with Compose v2+ (tested with Docker 29.6 a
 
 ```bash
 make dev      # creates .env if absent, builds, starts, waits for health, prints URLs
-make migrate  # applies Alembic revisions 0001_identity_audit and 0002_catalog
+make migrate  # applies Alembic revisions 0001_identity_audit, 0002_catalog, and 0003_search_indexes
 make verify   # checks every service and the public HTTP endpoints
 ```
 
@@ -113,6 +114,36 @@ docker compose exec -T backend python -m app.cli sync-catalog refresh
 - With no `TMDB_API_KEY`, the CLI and task return a `not_configured` result (CLI exit code `1`, stderr names `TMDB_API_KEY`), create no sync run, and store no synthetic data. Missing/failed provider calls do not wipe existing catalog rows.
 - The adapter is covered by deterministic fixtures and HTTP-client unit tests; live TMDB requests have not been exercised in automated tests without a configured real key.
 
+## Phase 4 search and discovery API
+
+All routes are public (`GET`, no authentication), live under `/api/v1`, return the paginated envelope `{"items": [...], "next_cursor": "<opaque>" | null}`, and send `Cache-Control: public, max-age=60` on success. Errors use the uniform envelope with `Cache-Control: no-store`.
+
+| Method & path | Purpose |
+| --- | --- |
+| `GET /search` | Ranked title search (`q` required) with optional filters and sort allowlist |
+| `GET /search/people` | Ranked person-name search (`q` required), excluding merged aliases |
+| `GET /titles` | Browse all canonical titles with filters and sort allowlist |
+| `GET /movies`, `GET /tv-shows` | Kind-specific browse with the same filters and sort allowlist |
+
+Parameters:
+
+- `q` (required on search endpoints; 1–200 characters): query text is normalized with the same rules in SQL and Python: NFKD decomposition, removal of combining marks/harakat/tatweel/ZWNJ/bidi controls, Arabic-to-Persian folding (`ي→ی`, `ك→ک`, `ة→ه`, `أ/إ/آ/ٱ→ا`, `ى/ئ→ی`, `ؤ→و`, `ء` removed), lowercasing, and whitespace collapse. Matching uses `simple`-configuration full-text search plus `pg_trgm` similarity and an exact normalized title match; ranking is computed in SQL on translations and original names with locale weights (`1.0` for translations in the requested locale, `0.7` for other translations; `1.0`/`0.7` for original titles depending on whether `original_language` matches the locale; fixed `0.8` for original person names) and a heavier weight for titles than overviews. Search uses OR token semantics. A query that normalizes to blank returns `200 {"items": [], "next_cursor": null}`. All query values are passed as bound parameters; `%`, `_`, backslashes, quotes, and punctuation are treated as data.
+- `locale=fa|en` (default `fa`): controls localized fields, fallback order, and ranking weights. Search ranking considers translations in every locale (translations in the requested locale get full weight, others 0.7); display still follows the Phase 3 fallback chain and reports `localized_locale`.
+- Browse/search filters (all optional): `kind=movie|tv_show` (`/search` and `/titles`; `/movies` and `/tv-shows` fix the kind), `genre=<slug-or-uuid>` (unknown identifiers produce an empty page), `year_from`/`year_to` (`1870–2100`, inclusive against `first_release_date`; undated titles are excluded when either bound is set; `year_from > year_to` returns `422 validation_error` with a `query.year_from` detail), `min_rating` (`0–10`, inclusive), `language=<2–10 letter code, case-insensitive>` (matches `titles.original_language`). Streaming-availability filtering is deferred to Phase 6, when `streaming_sources` exists.
+- Search `sort`: `relevance` (default; score desc then id desc), `popularity`, `rating` (vote average desc, vote count desc), `release_date` (newest first, null dates last). Browse `sort`: `popularity` (default), `rating`, `release_date`. Unknown values fail validation (`422`).
+- `limit=1..100` (default `20`) and `cursor` use opaque keyset cursors. Every cursor payload carries a context fingerprint (`f`) binding it to query normalization, locale, filters, kind, and sort; editing query/filter/sort/locale, reusing a cursor across endpoints, dropping `f`, or tampering returns `400 invalid_cursor`. Cursors remain stable when new rows are inserted after the first page. Search relevance cursors carry the rounded rank and id; browse cursors carry the sort key tuple and id.
+- Search matching uses materialized match CTEs in PostgreSQL so the grouped text-scoring work runs once per request instead of being inlined and rescanned for every outer title/person row. A 60-request, six-shape p95 latency budget test with 408 titles passes under one second (`tests/integration/test_catalog_search.py`).
+
+Example:
+
+```bash
+curl 'http://localhost:8080/api/v1/search?q=هوش%20مصنوعی&locale=fa&limit=20'
+curl 'http://localhost:8080/api/v1/search?q=star&locale=en&year_from=2000&min_rating=7&sort=rating'
+curl 'http://localhost:8080/api/v1/movies?genre=drama&language=en&sort=popularity&limit=10'
+```
+
+Phase 4 added no backend dependencies and no new tables; the development database was migrated to `0003_search_indexes` via `make migrate`. `/api/v1/search` and `/api/v1/search/people` return empty pages on a catalog without synced rows.
+
 ## Services
 
 | Compose service | Image / build | Healthcheck | Notes |
@@ -124,7 +155,7 @@ docker compose exec -T backend python -m app.cli sync-catalog refresh
 | `scheduler` | `backend/Dockerfile`, target `dev` | `/proc/1/cmdline` contains `celery.*beat` | Beat schedule empty so far |
 | `frontend` | `frontend/Dockerfile`, target `dev` | internal `/api/health` on port 3000 | Next.js dev server |
 | `nginx` | `infra/nginx/Dockerfile` (`nginx:1.30.9-alpine`) | `/nginx-health` | Publishes `${NGINX_PORT:-8080}:80`; resolves upstreams via Docker DNS |
-| `migrate` (`tools` profile) | `backend/Dockerfile`, target `dev` | — | One-shot `alembic upgrade head`; includes revisions `0001_identity_audit` and `0002_catalog` |
+| `migrate` (`tools` profile) | `backend/Dockerfile`, target `dev` | — | One-shot `alembic upgrade head`; includes revisions `0001_identity_audit`, `0002_catalog`, and `0003_search_indexes` |
 | `e2e` (`tools` profile) | `frontend/Dockerfile.e2e` | — | Playwright 1.66.1 tool image with bundled browsers; not an application image |
 
 PostgreSQL and Redis are not published to the host. Use `docker compose exec postgres psql -U moviehub -d moviehub` or a temporary port-forward if needed.
@@ -137,7 +168,7 @@ PostgreSQL and Redis are not published to the host. Use `docker compose exec pos
 | `make down` | Stops and removes containers and the network; named data volumes are kept |
 | `make logs` | Follows logs from all services |
 | `make ps` | Shows all containers and health state |
-| `make migrate` | Runs the one-shot Alembic service (`alembic upgrade head`, revisions `0001_identity_audit` + `0002_catalog`) |
+| `make migrate` | Runs the one-shot Alembic service (`alembic upgrade head`, revisions `0001_identity_audit`, `0002_catalog`, `0003_search_indexes`) |
 | `make check` | Ruff format check, Ruff lint, mypy (backend) and ESLint, `tsc --noEmit` (frontend) in rebuilt containers |
 | `make test` | Backend pytest (unit + real-stack integration) and frontend Vitest in rebuilt containers; requires the stack running |
 | `make test-e2e` | Playwright smoke tests through Nginx in the dedicated `e2e` tool container |
@@ -190,11 +221,11 @@ backend/                 FastAPI app, tests, Alembic config, Dockerfile
       auth/              security, cookies, rate limiting, sessions, dependencies, router
       users/             models, schemas, repository, service, router
       audit/             audit model and repository
-      catalog/           models, schemas, pagination/cursors, repository, service, sync, router
+      catalog/           models, schemas, pagination/cursors, search, repository, service, sync, router
     services/readiness.py  readiness probing
     worker/              Celery app, ping task, catalog sync task
-  migrations/            Alembic environment + versions/0001_identity_audit.py, 0002_catalog.py
-  tests/                 unit tests and integration/ real-stack tests (auth, users, catalog sync/API, CLI, migrations)
+  migrations/            Alembic environment + versions/0001_identity_audit.py, 0002_catalog.py, 0003_search_indexes.py
+  tests/                 unit tests and integration/ real-stack tests (auth, users, catalog sync/API, catalog search, CLI, migrations)
 frontend/                Next.js app, tests, Playwright smoke, Dockerfiles
   src/app/[locale]/      bilingual infrastructure status page
   src/app/api/health/    internal container health route
@@ -231,15 +262,17 @@ make test-e2e    # Playwright smoke via Nginx from the e2e tool image
 make verify      # HTTP + container health checks
 ```
 
-- Backend tests (185 passing at the end of Phase 3: 148 unit + 37 real-stack integration) include:
+- Backend tests (200 passing at the end of Phase 4: 154 unit + 46 real-stack integration) include:
   - Phase 1/2 coverage: settings validation, health/readiness, error envelopes/request IDs, password/JWT/cookie/CSRF, rate limits with hashed keys, profile/preferences, account deletion, audit privacy, admin CLI, `system.ping` round trip, and migration downgrade-to-base + upgrade-to-head.
   - Phase 3 unit coverage: TMDB HTTP client URL/header/query construction, retries/backoff/`Retry-After`/minimum interval, 404/401/403/malformed-body handling, sanitized errors, payload mapping (movie/TV normalization, translations, genre dedupe, credits filtering, official YouTube videos, season/episode fa merge and fallbacks), provider request paths/params, TMDB settings validation/bounds, and Celery task validation/dispatch.
   - Phase 3 integration coverage against real PostgreSQL `moviehub_test`: migration assertions for catalog tables/constraints/indexes; idempotent full/incremental/refresh sync with a deterministic fake provider (no duplicate titles, merge alias resolution, seasons/episodes, ratings, videos, error sanitization, partial/failed statuses, `already_running` guard); catalog API pagination across all pages, localization fallback values, kind-specific routes, alias/soft-delete handling, not-found/`invalid_cursor`/`validation_error` envelopes, and CLI missing-key behavior (`not_configured`, exit 1, no rows written).
+  - Phase 4 unit coverage (`tests/test_catalog_search.py`): Persian/Arabic/diacritic/ZWNJ/tatweel/Latin normalization cases; deterministic, order-independent, context-sensitive cursor fingerprints; fingerprint rejection of missing/mismatched/uppercase/non-string values; strict cursor ISO date parsing and non-finite decimal rejection; cursor helper shape validation.
+  - Phase 4 integration coverage (`tests/integration/test_catalog_search.py`) against real PostgreSQL `moviehub_test`: SQL-vs-Python normalization parity; relevance ranking with locale weights, exact-title boosts, overview-only matches and Persian searches; fallback localization; empty/blank/injection-like queries (`' OR 1=1; --`, `%`, `_`, `\`); filter combinations, inclusive boundaries, undated-title handling, sorts across full pages, and validation envelopes including custom year-range details; cursor fingerprint binding across sort/filter/kind/locale/query plus handcrafted/malformed cursor rejection; cursor stability under higher-ranked inserts for browse and search; exclusion of soft-deleted/merged titles and merged people; people search localization and cursor binding; public read-only authorization (no auth required, POST returns `405`); and a 60-request p95 latency budget over 408 seeded titles with materialized match CTEs.
 - Frontend unit tests (12 passing) cover locale configuration and the readiness panel states (ready, degraded 503, unreachable, invalid payload, retry recovery) with mocked `fetch`. There are no frontend auth or catalog flows yet.
 - E2E smoke tests (3 passing) load `/` → `/fa` redirect, Persian RTL, English LTR, live readiness through Nginx, and locale switching using Chromium from `mcr.microsoft.com/playwright:v1.66.1-noble`.
 - Production targets build locally with `make build-prod`; they run as non-root `app` (uid 1001). Production TLS/deployment is Phase 13.
 
-The GitHub Actions workflow `.github/workflows/ci.yml` runs the same targets on `ubuntu-latest` for pushes to `main` and pull requests. Confirmed remote runs: Phase 1 `main` [run 52249304563](https://github.com/D-A-R-93/MovieHub/actions/runs/52249304563) and Phase 2 commit `8928e1d` [run 52260440042](https://github.com/D-A-R-93/MovieHub/actions/runs/52260440042) both passed. Phase 3 changes were verified locally and are not committed/pushed yet, so no Phase 3 remote CI run exists.
+The GitHub Actions workflow `.github/workflows/ci.yml` runs the same targets on `ubuntu-latest` for pushes to `main` and pull requests. Confirmed remote runs: Phase 1 `main` [run 52249304563](https://github.com/D-A-R-93/MovieHub/actions/runs/52249304563), Phase 2 commit `8928e1d` [run 52260440042](https://github.com/D-A-R-93/MovieHub/actions/runs/52260440042), and Phase 3 commit `f3e18b6` [run 52280070874](https://github.com/D-A-R-93/MovieHub/actions/runs/52280070874) all passed. Phase 4 changes were verified locally and are not committed/pushed yet, so no Phase 4 remote CI run exists.
 
 ## Troubleshooting
 
@@ -253,14 +286,16 @@ The GitHub Actions workflow `.github/workflows/ci.yml` runs the same targets on 
 | Catalog API returns empty pages after `make migrate` | Expected without a completed sync: no seed/fake catalog data is shipped. Configure `TMDB_API_KEY`, recreate backend/worker so they see it, then run `sync-catalog`. |
 | `sync-catalog` exits 1 with "not configured" | `TMDB_API_KEY` is missing/blank or the container was not recreated after editing `.env`. Set it server-side and run `docker compose up -d --force-recreate backend worker scheduler`. |
 | Code edits do not appear | Dev images bake source (see above); run `make dev` or rebuild the service. |
-| Need a completely clean local state | `docker compose --profile tools down -v` **deletes the local PostgreSQL and Redis volumes**. Not run during Phase 3 verification; run it only when a reset is intended. |
+| Need a completely clean local state | `docker compose --profile tools down -v` **deletes the local PostgreSQL and Redis volumes**. Not run during Phase 3/4 verification; run it only when a reset is intended. |
 | Tests fail with a database/Redis guard error | Tests only connect to `*_test` databases and Redis DB 15. Check `.env` and `TEST_DATABASE_URL` / `TEST_REDIS_URL` rather than pointing tests at dev data. |
 | `make down` then `make dev` loses nothing | `make down` keeps named volumes. Only `down -v` removes data. |
 
-## Known limitations in Phases 0–3
+## Known limitations in Phases 0–4
 
-- Search, filtering, discovery UI, streaming availability/player, watchlists/history, recommendations, social features, Watch Party, admin UI, and Telegram are not implemented yet. `user_favorites`/favorite-genre/person tables exist from revision `0002_catalog`, but their personalization APIs arrive later.
-- No frontend auth/account or catalog screens yet; Phase 2/3 APIs are JSON endpoints exercised by backend tests and curl. The `/fa` and `/en` pages remain the temporary infrastructure status shell until Phase 5.
+- Catalog/search frontend pages, streaming availability/player, watchlists/history, recommendations, social features, Watch Party, admin UI, and Telegram are not implemented yet. `user_favorites`/favorite-genre/person tables exist from revision `0002_catalog`, but their personalization APIs arrive later. Search/filter discovery exists as backend API endpoints only.
+- No frontend auth/account or catalog/search screens yet; Phase 2–4 APIs are JSON endpoints exercised by backend tests and curl. The `/fa` and `/en` pages remain the temporary infrastructure status shell until Phase 5.
+- Phase 4 search uses PostgreSQL full-text/trigram indexes with `simple` configuration and an immutable SQL normalizer mirrored in Python; ranking is lexical plus trigram similarity, with no stemming, synonyms, keywords/moods, or separate search engine. The p95 query budget is measured on a deterministic 408-title seed fixture (not a production-scale corpus); query matching uses OR token semantics across `websearch_to_tsquery` output. There is no shared Redis cache for catalog/search pages beyond the existing 60-second HTTP `Cache-Control` header.
+- Streaming-availability filtering is deferred to Phase 6, when `streaming_sources` and provider integrations exist. People search covers names only (no biography search), and standalone person biographies/translations are still not synced from TMDB.
 - Phase 3 catalog sync covers TMDB only and syncs movie/TV metadata, genres, credits, official YouTube video references, and seasons/episodes. It does not ingest TMDB person biographies/translations (people are created from credits and can carry manual translations), episode-level credits, keywords, images beyond stored poster/backdrop/profile paths, or streaming availability. Streaming availability is a later phase and default-denied.
 - Live TMDB network calls were not exercised in automated verification because no real API key is configured; the adapter is tested with deterministic fixtures and the HTTP client with unit tests. Error messages are sanitized (no API key or provider payload dumps).
 - TMDB terms/attribution must remain visible wherever TMDB data is displayed once product UI exists; the current frontend has no catalog UI.
@@ -272,6 +307,6 @@ The GitHub Actions workflow `.github/workflows/ci.yml` runs the same targets on 
 - Tooling warnings accepted so far: ESLint 9 emits an upstream deprecation warning (ESLint 10 is not yet compatible with `eslint-config-next` plugin peers); Starlette's `TestClient` emits a deprecation warning about `httpx` (migrating to `httpx2` requires an explicit dependency decision).
 - Postgres/Redis are internal-only; there is no published port for GUI clients by default.
 
-## Phase 4 starting point
+## Phase 5 starting point
 
-Phase 4 starts only after Phase 3 is accepted. Add PostgreSQL full-text/trigram search and filtering (genre, kind, year, rating, original language; streaming availability once Phase 6 exists) on top of the existing catalog tables and cursor conventions, with a dedicated migration for search indexes. Keep query construction parameterized, normalize Persian/Arabic characters and diacritics, preserve locale fallback, and cover ranking/filter/cursor stability with tests and a p95 query budget on seed fixtures. Catalog/search UI pages wait for Phase 5 design-system conventions (or use only foundation primitives and get restyled in Phase 5). Do not begin streaming/playback work until search/filter tests pass.
+Phase 5 replaces the temporary Phase 1 status shell with the real bilingual design system and product pages. Use the Phase 3/4 catalog and discovery APIs (`/api/v1/titles`, `/search`, `/search/people`) for catalog/search UI, keep TMDB attribution visible wherever TMDB data appears, and do not present fake catalog rows as real data. Streaming availability and playback UI remain Phase 6 work; add the availability filter once Phase 6 has an authorized provider integration. Catalog/search APIs are already verified with backend tests; no frontend catalog/search pages exist yet.

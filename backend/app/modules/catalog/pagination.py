@@ -2,14 +2,20 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
+import hmac
 import json
+import re
 import uuid
+from collections.abc import Mapping
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.core.errors import AppError
 
 _MAX_CURSOR_LENGTH = 512
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _invalid_cursor() -> AppError:
@@ -77,3 +83,36 @@ def cursor_uuid(payload: dict[str, Any], key: str) -> uuid.UUID:
         return uuid.UUID(value)
     except ValueError as exc:
         raise _invalid_cursor() from exc
+
+
+def cursor_date(payload: dict[str, Any], key: str) -> date | None:
+    if key not in payload:
+        raise _invalid_cursor()
+    value = payload[key]
+    if value is None:
+        return None
+    if not isinstance(value, str) or _ISO_DATE_RE.fullmatch(value) is None:
+        raise _invalid_cursor()
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise _invalid_cursor() from exc
+
+
+def cursor_fingerprint(context: Mapping[str, Any]) -> str:
+    """Bind a cursor to the request parameters that produced its ordering."""
+
+    raw = json.dumps(
+        context,
+        separators=(",", ":"),
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def verify_cursor_fingerprint(payload: dict[str, Any], expected: str) -> None:
+    value = payload.get("f")
+    if not isinstance(value, str) or not hmac.compare_digest(value, expected):
+        raise _invalid_cursor()

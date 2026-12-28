@@ -54,7 +54,16 @@ EXPECTED_INDEXES = {
     "ix_titles__first_release_date",
     "ix_titles__original_language",
     "ix_titles__merged_into_title_id",
+    "ix_titles__original_title_fts",
+    "ix_titles__original_title_trgm",
     "ix_title_translations__locale_title",
+    "ix_title_translations__title_fts",
+    "ix_title_translations__overview_fts",
+    "ix_title_translations__title_trgm",
+    "ix_people__original_name_fts",
+    "ix_people__original_name_trgm",
+    "ix_person_translations__name_fts",
+    "ix_person_translations__name_trgm",
     "uq_genre_translations__locale_name_lower",
     "ix_title_genres__genre_id",
     "ix_people__merged_into_person_id",
@@ -269,3 +278,19 @@ def test_migration_downgrade_to_base_and_upgrade_to_head(
     genre_name_index = upgraded.indexes["uq_genre_translations__locale_name_lower"]
     assert "UNIQUE INDEX" in genre_name_index
     assert "lower((name)::text)" in genre_name_index
+
+    for search_index in (
+        "ix_titles__original_title_fts",
+        "ix_titles__original_title_trgm",
+        "ix_title_translations__title_fts",
+        "ix_title_translations__overview_fts",
+        "ix_title_translations__title_trgm",
+        "ix_people__original_name_fts",
+        "ix_people__original_name_trgm",
+        "ix_person_translations__name_fts",
+        "ix_person_translations__name_trgm",
+    ):
+        assert "USING gin" in upgraded.indexes[search_index]
+        assert "mh_search_normalize" in upgraded.indexes[search_index]
+    assert "gin_trgm_ops" in upgraded.indexes["ix_titles__original_title_trgm"]
+    assert "to_tsvector" in upgraded.indexes["ix_title_translations__title_fts"]

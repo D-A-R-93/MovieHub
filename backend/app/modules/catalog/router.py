@@ -33,21 +33,150 @@ CursorQuery = Annotated[
     str | None,
     Query(max_length=512, description="Opaque cursor returned by a previous page."),
 ]
+KindQuery = Annotated[
+    Literal["movie", "tv_show"] | None,
+    Query(description="Restrict results to a media kind."),
+]
+GenreQuery = Annotated[
+    str | None,
+    Query(min_length=1, max_length=80, description="Genre slug or UUID."),
+]
+YearFromQuery = Annotated[
+    int | None,
+    Query(ge=1870, le=2100, description="Minimum release year (inclusive)."),
+]
+YearToQuery = Annotated[
+    int | None,
+    Query(ge=1870, le=2100, description="Maximum release year (inclusive)."),
+]
+MinRatingQuery = Annotated[
+    float | None,
+    Query(ge=0, le=10, description="Minimum vote average (inclusive)."),
+]
+LanguageQuery = Annotated[
+    str | None,
+    Query(
+        min_length=2,
+        max_length=10,
+        pattern=r"^[A-Za-z]{2,10}$",
+        description="Original language code.",
+    ),
+]
+TitleSortQuery = Annotated[
+    Literal["popularity", "rating", "release_date"],
+    Query(description="Allowed sort order."),
+]
+SearchSortQuery = Annotated[
+    Literal["relevance", "popularity", "rating", "release_date"],
+    Query(description="Allowed sort order."),
+]
+SearchQueryParam = Annotated[
+    str,
+    Query(
+        min_length=1,
+        max_length=200,
+        description=(
+            "Search query. Latin diacritics and Arabic/Persian character variants "
+            "are normalized server-side."
+        ),
+    ),
+]
+
+_BROWSE_DESCRIPTION = (
+    "Browse titles with filters and keyset pagination. "
+    "Streaming-availability filtering will be added in Phase 6."
+)
+_SEARCH_DESCRIPTION = (
+    "Ranked title search with Persian/Arabic and diacritic normalization, "
+    "localization, filters, and keyset pagination."
+)
+_PEOPLE_SEARCH_DESCRIPTION = (
+    "Ranked people search with Persian/Arabic and diacritic normalization and keyset pagination."
+)
 
 
 def _set_cache_headers(response: Response) -> None:
     response.headers["Cache-Control"] = _CACHE_CONTROL
 
 
-@router.get("/titles", response_model=TitlePage)
+@router.get("/titles", response_model=TitlePage, description=_BROWSE_DESCRIPTION)
 async def list_titles(
     response: Response,
     service: CatalogServiceDep,
     locale: LocaleQuery = "fa",
     limit: LimitQuery = 20,
     cursor: CursorQuery = None,
+    kind: KindQuery = None,
+    genre: GenreQuery = None,
+    year_from: YearFromQuery = None,
+    year_to: YearToQuery = None,
+    min_rating: MinRatingQuery = None,
+    language: LanguageQuery = None,
+    sort: TitleSortQuery = "popularity",
 ) -> TitlePage:
-    page = await service.list_titles(locale=locale, limit=limit, cursor=cursor)
+    page = await service.list_titles(
+        locale=locale,
+        limit=limit,
+        cursor=cursor,
+        kind=kind,
+        genre=genre,
+        year_from=year_from,
+        year_to=year_to,
+        min_rating=min_rating,
+        language=language,
+        sort=sort,
+    )
+    _set_cache_headers(response)
+    return page
+
+
+@router.get("/search", response_model=TitlePage, description=_SEARCH_DESCRIPTION)
+async def search_titles(
+    response: Response,
+    service: CatalogServiceDep,
+    q: SearchQueryParam,
+    locale: LocaleQuery = "fa",
+    limit: LimitQuery = 20,
+    cursor: CursorQuery = None,
+    kind: KindQuery = None,
+    genre: GenreQuery = None,
+    year_from: YearFromQuery = None,
+    year_to: YearToQuery = None,
+    min_rating: MinRatingQuery = None,
+    language: LanguageQuery = None,
+    sort: SearchSortQuery = "relevance",
+) -> TitlePage:
+    page = await service.search_titles(
+        q=q,
+        locale=locale,
+        limit=limit,
+        cursor=cursor,
+        kind=kind,
+        genre=genre,
+        year_from=year_from,
+        year_to=year_to,
+        min_rating=min_rating,
+        language=language,
+        sort=sort,
+    )
+    _set_cache_headers(response)
+    return page
+
+
+@router.get(
+    "/search/people",
+    response_model=PersonPage,
+    description=_PEOPLE_SEARCH_DESCRIPTION,
+)
+async def search_people(
+    response: Response,
+    service: CatalogServiceDep,
+    q: SearchQueryParam,
+    locale: LocaleQuery = "fa",
+    limit: LimitQuery = 20,
+    cursor: CursorQuery = None,
+) -> PersonPage:
+    page = await service.search_people(q=q, locale=locale, limit=limit, cursor=cursor)
     _set_cache_headers(response)
     return page
 
@@ -109,19 +238,31 @@ async def list_title_videos(
     return page
 
 
-@router.get("/movies", response_model=TitlePage)
+@router.get("/movies", response_model=TitlePage, description=_BROWSE_DESCRIPTION)
 async def list_movies(
     response: Response,
     service: CatalogServiceDep,
     locale: LocaleQuery = "fa",
     limit: LimitQuery = 20,
     cursor: CursorQuery = None,
+    genre: GenreQuery = None,
+    year_from: YearFromQuery = None,
+    year_to: YearToQuery = None,
+    min_rating: MinRatingQuery = None,
+    language: LanguageQuery = None,
+    sort: TitleSortQuery = "popularity",
 ) -> TitlePage:
     page = await service.list_titles(
         locale=locale,
         limit=limit,
         cursor=cursor,
         kind="movie",
+        genre=genre,
+        year_from=year_from,
+        year_to=year_to,
+        min_rating=min_rating,
+        language=language,
+        sort=sort,
     )
     _set_cache_headers(response)
     return page
@@ -139,19 +280,31 @@ async def get_movie(
     return movie
 
 
-@router.get("/tv-shows", response_model=TitlePage)
+@router.get("/tv-shows", response_model=TitlePage, description=_BROWSE_DESCRIPTION)
 async def list_tv_shows(
     response: Response,
     service: CatalogServiceDep,
     locale: LocaleQuery = "fa",
     limit: LimitQuery = 20,
     cursor: CursorQuery = None,
+    genre: GenreQuery = None,
+    year_from: YearFromQuery = None,
+    year_to: YearToQuery = None,
+    min_rating: MinRatingQuery = None,
+    language: LanguageQuery = None,
+    sort: TitleSortQuery = "popularity",
 ) -> TitlePage:
     page = await service.list_titles(
         locale=locale,
         limit=limit,
         cursor=cursor,
         kind="tv_show",
+        genre=genre,
+        year_from=year_from,
+        year_to=year_to,
+        min_rating=min_rating,
+        language=language,
+        sort=sort,
     )
     _set_cache_headers(response)
     return page

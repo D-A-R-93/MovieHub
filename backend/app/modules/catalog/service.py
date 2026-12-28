@@ -3,7 +3,8 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast
+from decimal import Decimal
+from typing import Any, cast
 
 from app.core.errors import AppError
 from app.modules.catalog import pagination
@@ -50,6 +51,13 @@ from app.modules.catalog.schemas import (
     VideoItem,
     VideoPage,
 )
+from app.modules.catalog.search import (
+    SearchSort,
+    TitleCursor,
+    TitleFilters,
+    TitleSort,
+    normalize_search_text,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +66,144 @@ class _LocalizedTitle:
     overview: str | None
     tagline: str | None
     locale: str
+
+
+_NO_GENRE_ID = uuid.UUID(int=0)
+
+
+def _invalid_cursor_error() -> AppError:
+    return AppError(400, "invalid_cursor", "Invalid pagination cursor.")
+
+
+def _invalid_filter(location: str, message: str) -> AppError:
+    return AppError(
+        422,
+        "validation_error",
+        "Request validation failed.",
+        details=[{"location": location, "message": message, "type": "value_error"}],
+    )
+
+
+def _validate_year_range(year_from: int | None, year_to: int | None) -> None:
+    if year_from is not None and year_to is not None and year_from > year_to:
+        raise _invalid_filter(
+            "query.year_from",
+            "year_from must be less than or equal to year_to",
+        )
+
+
+def _build_title_filters(
+    *,
+    kind: MediaKind | None,
+    genre_id: uuid.UUID | None,
+    year_from: int | None,
+    year_to: int | None,
+    min_rating: float | None,
+    language: str | None,
+) -> TitleFilters:
+    _validate_year_range(year_from, year_to)
+    return TitleFilters(
+        kind=kind,
+        genre_id=genre_id,
+        year_from=year_from,
+        year_to=year_to,
+        min_rating=Decimal(str(min_rating)) if min_rating is not None else None,
+        language=language.strip().lower() if language is not None else None,
+    )
+
+
+def _title_fingerprint_context(
+    *,
+    filters: TitleFilters,
+    genre: str | None,
+    sort: TitleSort | SearchSort,
+    extra: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    context: dict[str, Any] = {
+        "kind": filters.kind,
+        "genre": genre.strip().lower() if genre is not None else None,
+        "year_from": filters.year_from,
+        "year_to": filters.year_to,
+        "min_rating": str(filters.min_rating) if filters.min_rating is not None else None,
+        "language": filters.language,
+        "sort": sort,
+    }
+    if extra:
+        context.update(extra)
+    return context
+
+
+def _nonnegative_cursor_decimal(payload: dict[str, Any], key: str) -> Decimal:
+    value = pagination.cursor_decimal(payload, key)
+    if value < 0:
+        raise _invalid_cursor_error()
+    return value
+
+
+def _title_cursor_from_payload(
+    payload: dict[str, Any],
+    *,
+    sort: TitleSort | SearchSort,
+) -> TitleCursor:
+    after_id = pagination.cursor_uuid(payload, "id")
+    if sort == "popularity":
+        return TitleCursor(
+            after_id=after_id,
+            after_popularity=_nonnegative_cursor_decimal(payload, "p"),
+        )
+    if sort == "rating":
+        rating = _nonnegative_cursor_decimal(payload, "r")
+        if rating > Decimal("10"):
+            raise _invalid_cursor_error()
+        vote_count = pagination.cursor_int(payload, "vc")
+        if vote_count < 0:
+            raise _invalid_cursor_error()
+        return TitleCursor(
+            after_id=after_id,
+            after_rating=rating,
+            after_vote_count=vote_count,
+        )
+    if sort == "release_date":
+        return TitleCursor(
+            after_id=after_id,
+            after_release_date=pagination.cursor_date(payload, "d"),
+        )
+    return TitleCursor(
+        after_id=after_id,
+        after_rank=_nonnegative_cursor_decimal(payload, "rk"),
+    )
+
+
+def _next_title_cursor(title: Title, *, sort: TitleSort, fingerprint: str) -> str:
+    if sort == "rating":
+        payload: dict[str, Any] = {
+            "r": str(title.vote_average),
+            "vc": title.vote_count,
+            "id": str(title.id),
+            "f": fingerprint,
+        }
+    elif sort == "release_date":
+        payload = {
+            "d": title.first_release_date.isoformat() if title.first_release_date else None,
+            "id": str(title.id),
+            "f": fingerprint,
+        }
+    else:
+        payload = {
+            "p": str(title.popularity),
+            "id": str(title.id),
+            "f": fingerprint,
+        }
+    return pagination.encode_cursor(payload)
+
+
+def _next_relevance_cursor(
+    *,
+    title_id: uuid.UUID,
+    rank: Decimal,
+    fingerprint: str,
+) -> str:
+    return pagination.encode_cursor({"rk": str(rank), "id": str(title_id), "f": fingerprint})
 
 
 def _locale_order(
@@ -315,6 +461,12 @@ class CatalogService:
             raise _not_found("Person not found.")
         return canonical
 
+    async def _resolve_filter_genre_id(self, genre: str | None) -> uuid.UUID | None:
+        if genre is None:
+            return None
+        record = await self._repo.get_genre_by_identifier(genre)
+        return record.id if record is not None else _NO_GENRE_ID
+
     async def list_titles(
         self,
         *,
@@ -322,18 +474,35 @@ class CatalogService:
         limit: int,
         cursor: str | None,
         kind: MediaKind | None = None,
+        genre: str | None = None,
+        year_from: int | None = None,
+        year_to: int | None = None,
+        min_rating: float | None = None,
+        language: str | None = None,
+        sort: TitleSort = "popularity",
     ) -> TitlePage:
-        after_popularity = None
-        after_id = None
+        genre_id = await self._resolve_filter_genre_id(genre)
+        filters = _build_title_filters(
+            kind=kind,
+            genre_id=genre_id,
+            year_from=year_from,
+            year_to=year_to,
+            min_rating=min_rating,
+            language=language,
+        )
+        fingerprint = pagination.cursor_fingerprint(
+            _title_fingerprint_context(filters=filters, genre=genre, sort=sort)
+        )
+        cursor_state = None
         if cursor is not None:
             payload = pagination.decode_cursor(cursor)
-            after_popularity = pagination.cursor_decimal(payload, "p")
-            after_id = pagination.cursor_uuid(payload, "id")
+            pagination.verify_cursor_fingerprint(payload, fingerprint)
+            cursor_state = _title_cursor_from_payload(payload, sort=sort)
         rows = await self._repo.list_titles(
-            kind=kind,
+            filters=filters,
+            sort=sort,
             limit=limit + 1,
-            after_popularity=after_popularity,
-            after_id=after_id,
+            cursor=cursor_state,
         )
         has_more = len(rows) > limit
         page_rows = rows[:limit]
@@ -341,8 +510,88 @@ class CatalogService:
         items = [_summary_from(row, translations.get(row.id, {}), locale) for row in page_rows]
         next_cursor = None
         if has_more and page_rows:
-            last = page_rows[-1]
-            next_cursor = pagination.encode_cursor({"p": str(last.popularity), "id": str(last.id)})
+            next_cursor = _next_title_cursor(
+                page_rows[-1],
+                sort=sort,
+                fingerprint=fingerprint,
+            )
+        return TitlePage(items=items, next_cursor=next_cursor)
+
+    async def search_titles(
+        self,
+        *,
+        q: str,
+        locale: str,
+        limit: int,
+        cursor: str | None,
+        kind: MediaKind | None = None,
+        genre: str | None = None,
+        year_from: int | None = None,
+        year_to: int | None = None,
+        min_rating: float | None = None,
+        language: str | None = None,
+        sort: SearchSort = "relevance",
+    ) -> TitlePage:
+        _validate_year_range(year_from, year_to)
+        q_norm = normalize_search_text(q)
+        if not q_norm:
+            return TitlePage(items=[], next_cursor=None)
+        genre_id = await self._resolve_filter_genre_id(genre)
+        filters = _build_title_filters(
+            kind=kind,
+            genre_id=genre_id,
+            year_from=year_from,
+            year_to=year_to,
+            min_rating=min_rating,
+            language=language,
+        )
+        fingerprint = pagination.cursor_fingerprint(
+            _title_fingerprint_context(
+                filters=filters,
+                genre=genre,
+                sort=sort,
+                extra={"scope": "search/titles", "q": q_norm, "locale": locale},
+            )
+        )
+        cursor_state = None
+        if cursor is not None:
+            payload = pagination.decode_cursor(cursor)
+            pagination.verify_cursor_fingerprint(payload, fingerprint)
+            cursor_state = _title_cursor_from_payload(payload, sort=sort)
+        rows = await self._repo.search_titles(
+            q_norm=q_norm,
+            locale=locale,
+            filters=filters,
+            sort=sort,
+            limit=limit + 1,
+            cursor=cursor_state,
+        )
+        has_more = len(rows) > limit
+        page_rows = rows[:limit]
+        translations = await self._repo.get_title_translations_map(
+            [title.id for title, _rank in page_rows]
+        )
+        items = [
+            _summary_from(title, translations.get(title.id, {}), locale)
+            for title, _rank in page_rows
+        ]
+        next_cursor = None
+        if has_more and page_rows:
+            last_title, last_rank = page_rows[-1]
+            if sort == "relevance":
+                if last_rank is None:
+                    raise RuntimeError("Relevance search result is missing its rank.")
+                next_cursor = _next_relevance_cursor(
+                    title_id=last_title.id,
+                    rank=last_rank,
+                    fingerprint=fingerprint,
+                )
+            else:
+                next_cursor = _next_title_cursor(
+                    last_title,
+                    sort=sort,
+                    fingerprint=fingerprint,
+                )
         return TitlePage(items=items, next_cursor=next_cursor)
 
     async def get_title(
@@ -454,6 +703,53 @@ class CatalogService:
         if has_more and page_rows:
             last = page_rows[-1]
             next_cursor = pagination.encode_cursor({"p": str(last.popularity), "id": str(last.id)})
+        return PersonPage(items=items, next_cursor=next_cursor)
+
+    async def search_people(
+        self,
+        *,
+        q: str,
+        locale: str,
+        limit: int,
+        cursor: str | None,
+    ) -> PersonPage:
+        q_norm = normalize_search_text(q)
+        if not q_norm:
+            return PersonPage(items=[], next_cursor=None)
+        fingerprint = pagination.cursor_fingerprint(
+            {"scope": "search/people", "q": q_norm, "locale": locale}
+        )
+        after_rank = None
+        after_id = None
+        if cursor is not None:
+            payload = pagination.decode_cursor(cursor)
+            pagination.verify_cursor_fingerprint(payload, fingerprint)
+            after_rank = _nonnegative_cursor_decimal(payload, "rk")
+            after_id = pagination.cursor_uuid(payload, "id")
+        rows = await self._repo.search_people(
+            q_norm=q_norm,
+            locale=locale,
+            limit=limit + 1,
+            after_rank=after_rank,
+            after_id=after_id,
+        )
+        has_more = len(rows) > limit
+        page_rows = rows[:limit]
+        translations = await self._repo.get_person_translations_map(
+            [person.id for person, _rank in page_rows]
+        )
+        items = [
+            _person_summary_from(person, translations.get(person.id, {}), locale)
+            for person, _rank in page_rows
+        ]
+        next_cursor = None
+        if has_more and page_rows:
+            last_person, last_rank = page_rows[-1]
+            if last_rank is None:
+                raise RuntimeError("People search result is missing its rank.")
+            next_cursor = pagination.encode_cursor(
+                {"rk": str(last_rank), "id": str(last_person.id), "f": fingerprint}
+            )
         return PersonPage(items=items, next_cursor=next_cursor)
 
     async def get_person(self, identifier: str, *, locale: str) -> PersonDetail:
