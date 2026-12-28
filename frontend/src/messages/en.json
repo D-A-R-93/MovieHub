@@ -1,0 +1,47 @@
+{
+  "meta": {
+    "title": "MovieHub | Foundation status",
+    "description": "A temporary MovieHub infrastructure check covering API, database, and Redis readiness."
+  },
+  "eyebrow": "Phase 0–1 · Foundation",
+  "heading": "The groundwork for MovieHub is in place",
+  "intro": "This is a temporary infrastructure check, not the product interface. The cinematic discovery and viewing experience arrives in later phases.",
+  "localeSwitchLabel": "فارسی",
+  "status": {
+    "title": "Service readiness",
+    "description": "Live status for the API, database, and Redis through one origin.",
+    "checking": "Checking services…",
+    "ready": "All services are ready",
+    "degraded": "Some services are unavailable",
+    "unreachable": "The service could not be reached",
+    "database": "Database",
+    "redis": "Redis",
+    "ok": "Ready",
+    "unavailable": "Unavailable",
+    "unknown": "Unknown",
+    "retry": "Check again",
+    "refreshing": "Checking…"
+  },
+  "components": {
+    "database": "PostgreSQL",
+    "redis": "Redis"
+  },
+  "foundation": {
+    "title": "What this milestone establishes",
+    "items": [
+      {
+        "title": "FastAPI",
+        "description": "Health endpoints, consistent error envelopes, request tracing, and validated configuration."
+      },
+      {
+        "title": "PostgreSQL + Redis",
+        "description": "Async connectivity, readiness probes, and isolated test resources."
+      },
+      {
+        "title": "Next.js",
+        "description": "Persian and English routes with correct right-to-left and left-to-right document direction."
+      }
+    ]
+  },
+  "footer": "MovieHub infrastructure status · Phase 0–1"
+}

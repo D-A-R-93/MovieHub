@@ -1,0 +1,54 @@
+name: CI
+
+# NOTE: This workflow mirrors the commands verified locally via the Makefile.
+# It has not been executed on a GitHub runner yet because the repository has no
+# remote; see README.md ("Continuous integration").
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  foundation:
+    name: Foundation stack checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Start foundation stack
+        run: make dev
+
+      - name: Verify running stack
+        run: make verify
+
+      - name: Formatting, lint, and type checks
+        run: make check
+
+      - name: Backend and frontend tests
+        run: make test
+
+      - name: Playwright smoke tests
+        run: make test-e2e
+
+      - name: Build production images
+        run: make build-prod
+
+      - name: Collect diagnostics on failure
+        if: failure()
+        run: |
+          docker compose --profile tools ps --all
+          docker compose --profile tools logs --no-color --tail=200
+
+      - name: Tear down stack
+        if: always()
+        run: docker compose --profile tools down --volumes

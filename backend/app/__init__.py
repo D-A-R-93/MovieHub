@@ -1,0 +1,1 @@
+"""MovieHub backend application."""

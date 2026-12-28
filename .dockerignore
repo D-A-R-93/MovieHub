@@ -1,0 +1,14 @@
+# Docker contexts use the backend/, frontend/, and infra/nginx/ directories directly.
+# This file guards against accidentally using the repository root as a build context.
+.git
+.env
+.env.*
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.next
+**/playwright-report
+**/test-results
