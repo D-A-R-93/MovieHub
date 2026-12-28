@@ -69,6 +69,39 @@ class Settings(BaseSettings):
     auth_refresh_max_attempts: int = Field(default=60, ge=1, le=10000)
     auth_refresh_window_seconds: int = Field(default=300, ge=1, le=86400)
 
+    # TMDB integration. The API key is optional for Phases 0-2 and for local
+    # development without catalog sync; sync reports a clear "not configured"
+    # result when it is absent.
+    tmdb_api_key: SecretStr | None = None
+    tmdb_base_url: str = "https://api.themoviedb.org/3"
+    tmdb_image_base_url: str = "https://image.tmdb.org/t/p"
+    tmdb_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    tmdb_max_retries: int = Field(default=3, ge=0, le=10)
+    tmdb_retry_backoff_seconds: float = Field(default=0.5, ge=0, le=30)
+    tmdb_min_request_interval_seconds: float = Field(default=0.05, ge=0, le=10)
+    tmdb_sync_pages: int = Field(default=1, ge=1, le=20)
+
+    @field_validator("tmdb_api_key", mode="before")
+    @classmethod
+    def _normalize_tmdb_api_key(cls, value: object) -> object:
+        if isinstance(value, SecretStr):
+            return value if value.get_secret_value().strip() else None
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    @field_validator("tmdb_base_url", "tmdb_image_base_url")
+    @classmethod
+    def _validate_tmdb_url(cls, value: str) -> str:
+        stripped = value.strip().rstrip("/")
+        parsed = urlsplit(stripped)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("TMDB URLs must use http or https with a host")
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError("TMDB URLs must not include credentials, query, or fragment")
+        return stripped
+
     @field_validator("cors_allowed_origins", "allowed_hosts", mode="before")
     @classmethod
     def _split_comma_separated(cls, value: object) -> object:
@@ -123,6 +156,10 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.app_env is AppEnvironment.PRODUCTION
+
+    @property
+    def tmdb_configured(self) -> bool:
+        return self.tmdb_api_key is not None
 
 
 @lru_cache(maxsize=1)

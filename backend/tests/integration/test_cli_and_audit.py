@@ -182,3 +182,26 @@ def test_audit_logs_record_hashed_ip_and_never_store_secrets_or_identifiers(
         sessions[0]["refresh_token_hash"],
     ):
         assert secret not in dump
+
+
+def test_sync_catalog_cli_without_tmdb_key_reports_not_configured(
+    auth_settings: Settings,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    unconfigured = auth_settings.model_copy(update={"tmdb_api_key": None})
+    assert unconfigured.tmdb_configured is False
+
+    exit_code = asyncio.run(cli.run(["sync-catalog", "incremental"], settings=unconfigured))
+    output = capsys.readouterr()
+
+    assert exit_code == 1
+    assert "not configured" in output.err
+    assert "TMDB_API_KEY" in output.err
+    assert output.out == ""
+    runs = fetch_all(
+        auth_settings.database_url,
+        "SELECT id FROM catalog_sync_runs",
+    )
+    assert runs == []
+    titles = fetch_all(auth_settings.database_url, "SELECT id FROM titles")
+    assert titles == []

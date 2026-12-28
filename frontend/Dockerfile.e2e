@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 # Dedicated browser-test tool image. It is never used by application images.
 # The Playwright base image bundles browsers matching this exact version, so
 # tests do not download browsers from a separate CDN at build time.

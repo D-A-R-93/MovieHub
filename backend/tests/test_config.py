@@ -162,3 +162,70 @@ def test_auth_token_and_rate_limit_defaults_and_bounds(
     for invalid in invalid_overrides:
         with pytest.raises(ValidationError):
             Settings(**{**valid_settings_kwargs, **invalid})
+
+
+def test_tmdb_settings_defaults_and_blank_key_normalization(
+    valid_settings_kwargs: dict[str, Any],
+) -> None:
+    settings = Settings(**valid_settings_kwargs)
+    assert settings.tmdb_api_key is None
+    assert settings.tmdb_configured is False
+    assert settings.tmdb_base_url == "https://api.themoviedb.org/3"
+    assert settings.tmdb_image_base_url == "https://image.tmdb.org/t/p"
+    assert settings.tmdb_timeout_seconds == 10.0
+    assert settings.tmdb_max_retries == 3
+    assert settings.tmdb_retry_backoff_seconds == 0.5
+    assert settings.tmdb_min_request_interval_seconds == 0.05
+    assert settings.tmdb_sync_pages == 1
+
+    blank = Settings(**{**valid_settings_kwargs, "tmdb_api_key": "   "})
+    assert blank.tmdb_api_key is None
+    assert blank.tmdb_configured is False
+
+    configured = Settings(**{**valid_settings_kwargs, "tmdb_api_key": "  secret-key  "})
+    assert configured.tmdb_api_key is not None
+    assert configured.tmdb_api_key.get_secret_value() == "secret-key"
+    assert configured.tmdb_configured is True
+    assert "secret-key" not in repr(configured)
+
+
+@pytest.mark.parametrize("field", ["tmdb_base_url", "tmdb_image_base_url"])
+def test_tmdb_urls_are_trimmed_and_validated(
+    valid_settings_kwargs: dict[str, Any],
+    field: str,
+) -> None:
+    normalized = Settings(**{**valid_settings_kwargs, field: "https://api.themoviedb.org/3/"})
+    assert getattr(normalized, field) == "https://api.themoviedb.org/3"
+
+    for invalid in (
+        "ftp://api.themoviedb.org/3",
+        "https://",
+        "https://user:pass@api.themoviedb.org/3",
+        "https://api.themoviedb.org/3?key=1",
+        "https://api.themoviedb.org/3#fragment",
+    ):
+        with pytest.raises(ValidationError, match="TMDB URLs"):
+            Settings(**{**valid_settings_kwargs, field: invalid})
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"tmdb_timeout_seconds": 0},
+        {"tmdb_timeout_seconds": 61},
+        {"tmdb_max_retries": -1},
+        {"tmdb_max_retries": 11},
+        {"tmdb_retry_backoff_seconds": -1},
+        {"tmdb_retry_backoff_seconds": 31},
+        {"tmdb_min_request_interval_seconds": -1},
+        {"tmdb_min_request_interval_seconds": 11},
+        {"tmdb_sync_pages": 0},
+        {"tmdb_sync_pages": 21},
+    ],
+)
+def test_tmdb_settings_bounds_are_enforced(
+    valid_settings_kwargs: dict[str, Any],
+    override: dict[str, Any],
+) -> None:
+    with pytest.raises(ValidationError):
+        Settings(**{**valid_settings_kwargs, **override})
