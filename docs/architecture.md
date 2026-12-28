@@ -248,13 +248,13 @@ PostgreSQL schema details live in [database.md](database.md). Key architectural 
 | Compose development images copy source instead of bind-mounting | Runs reliably even when Docker Desktop lacks macOS permission to share `~/Desktop`; deterministic rebuilds. |
 | Image-baked browser tests using Playwright's official image | Avoids external browser CDN downloads (blocked in some networks) and keeps app images small. |
 | Temporary Phase 1 UI | Proves bilingual direction and readiness without pretending product design/catalog is finished; Phase 5 owns product design. |
-| CI workflow calls verified Make targets | One source of truth between local and CI commands; remote execution pending a GitHub remote. |
+| CI workflow calls verified Make targets | One source of truth between local and CI commands; verified remotely on GitHub Actions (`main`, run 52249304563). |
 
 ## 17. Known foundation limitations
 
 - No domain tables, migrations, auth, catalog, streaming, watch party, personalization, social, admin, or Telegram code exists yet by design.
 - No product UI or fake catalog data; Phase 1's page is a temporary status shell.
 - In Compose development services run source copied into images (no live reload); rebuild via `make dev` after source edits.
-- GitHub Actions workflow has not executed remotely because the directory has no git repository/remote.
+- GitHub Actions foundation job passes on GitHub-hosted Ubuntu; production deployment, signing, and release automation remain Phase 13 work.
 - Local HTTP only; TLS/HSTS and production deployment topology are Phase 13 work.
 - Base-image pulls can be slow/flaky in some networks; Playwright image comes from MCR because its browser CDN was unavailable during verification.

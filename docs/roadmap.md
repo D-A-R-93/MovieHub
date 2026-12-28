@@ -40,7 +40,7 @@ Exit criteria (verified 2026-12-27):
 - Stopping PostgreSQL or Redis makes `/health/ready` return `503 not_ready` with the failing component named, without exposing details; restarting restores 200; API liveness and container health stay up during the dependency outage.
 - `make check` (Ruff format/lint, mypy strict, ESLint, TypeScript), `make test` (backend unit + integration, frontend unit), and `make test-e2e` (Playwright via Nginx) pass with no failures.
 - Production image targets build; `.env` is git-ignored; no real secrets are present in tracked files or images; clean start from empty named volumes succeeds.
-- GitHub Actions workflow exists; remote execution is unverified because no git remote exists and must be reported as such.
+- GitHub Actions workflow exists and has been verified remotely: the `foundation` job passed on GitHub-hosted Ubuntu (run 52249304563, 2026-12-28).
 
 Verification record (2026-12-27, local host):
 
@@ -53,7 +53,7 @@ Verification record (2026-12-27, local host):
 - Clean start: `make dev` and `make verify` passed in an isolated Compose project (`COMPOSE_PROJECT_NAME=moviehub_clean`) with newly created empty named volumes, including creation of `moviehub_test`; the isolated project's containers and fresh test volumes were removed afterward. The primary project's existing volumes were preserved (deleting them was intentionally avoided), and the primary stack was restarted healthy.
 - `make migrate`: Alembic environment ran successfully with no revisions.
 - Secrets/dependencies: root `.env` exists with mode `600`; `.gitignore` excludes `.env`/`.env.*` except `.env.example`; `backend/uv.lock` and `frontend/pnpm-lock.yaml` are present; Docker image history shows no secret-like build arguments.
-- CI: workflow YAML is delivered; remote execution not performed (no git repository/remote).
+- CI: `.github/workflows/ci.yml` executed on GitHub Actions for `main`; [run 52249304563](https://github.com/D-A-R-93/MovieHub/actions/runs/52249304563) passed all steps (start stack, verify, check, tests, Playwright, production image builds, teardown). Repository: https://github.com/D-A-R-93/MovieHub.
 
 Known accepted warnings/tooling notes: ESLint 9 emits an upstream deprecation warning (ESLint 10 currently conflicts with `eslint-config-next` plugin peers), and Starlette's `TestClient` emits a deprecation warning about using `httpx` (moving to `httpx2` needs explicit dependency approval).
 
@@ -221,7 +221,7 @@ Exit criteria: all quality gates green in CI; security audit findings fixed or e
 
 ## Immediate next steps after Phase 1
 
-1. Initialize git and create the remote so the delivered CI workflow can be executed and reported as passing (not done as part of Phase 1 because the directory was not a git repository and no remote exists).
+1. Git is initialized on `main`, `origin` is `git@github.com:D-A-R-93/MovieHub.git`, and the initial CI run passed (run 52249304563).
 2. Read [architecture.md](architecture.md) and [database.md](database.md) with the Phase 2 plan.
 3. Phase 2 starts with the SQLAlchemy base/naming conventions, first Alembic revision for identity/audit tables, then auth modules and tests. Do not begin catalog/provider work until Phase 2 tests pass.
 4. Add `asyncio`/HTTP test client modernization decision for the Starlette `httpx` deprecation warning when adding new test dependencies (requires explicit approval before installing `httpx2`).

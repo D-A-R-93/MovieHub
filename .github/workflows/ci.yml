@@ -1,8 +1,8 @@
 name: CI
 
 # NOTE: This workflow mirrors the commands verified locally via the Makefile.
-# It has not been executed on a GitHub runner yet because the repository has no
-# remote; see README.md ("Continuous integration").
+# It runs the foundation job on GitHub-hosted runners for pushes to main and
+# pull requests.
 
 on:
   push:

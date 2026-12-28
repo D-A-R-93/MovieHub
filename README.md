@@ -118,7 +118,7 @@ infra/
 scripts/dev.sh           idempotent bootstrap and startup
 scripts/verify.sh        running-stack verification
 docs/                    architecture.md, database.md, roadmap.md
-.github/workflows/ci.yml GitHub Actions foundation job (not yet executed remotely)
+.github/workflows/ci.yml GitHub Actions foundation job (passes on GitHub Actions)
 docker-compose.yml, Makefile, .env.example
 ```
 
@@ -146,7 +146,7 @@ make verify      # HTTP + container health checks
 - E2E smoke tests load `/` → `/fa` redirect, Persian RTL, English LTR, live readiness through Nginx, and locale switching using Chromium from `mcr.microsoft.com/playwright:v1.66.1-noble` (browsers are bundled in that image; no browser CDN download is required at build time).
 - Production targets build locally with `make build-prod`; they run as non-root `app` (uid 1001). Production TLS/deployment is Phase 13.
 
-The GitHub Actions workflow `.github/workflows/ci.yml` runs the same targets on `ubuntu-latest`. It has **not been executed remotely** because this workspace has no git repository or remote yet.
+The GitHub Actions workflow `.github/workflows/ci.yml` runs the same targets on `ubuntu-latest` for pushes to `main` and pull requests. The initial `main` run passed every step on 2026-12-28 with no failures: [run 52249304563](https://github.com/D-A-R-93/MovieHub/actions/runs/52249304563).
 
 ## Troubleshooting
 
@@ -167,7 +167,6 @@ The GitHub Actions workflow `.github/workflows/ci.yml` runs the same targets on 
 - No product features: no authentication, catalog, search, streaming, player, watchlists, recommendations, social features, Watch Party, admin, or Telegram integration. Database tables other than future Alembic bookkeeping do not exist yet.
 - No live reload in local Compose because source is baked into images (macOS Desktop bind-mount restriction).
 - Local environment is HTTP only on `localhost:8080`; TLS/HSTS and production deployment hardening are Phase 13.
-- CI workflow is delivered but not executed remotely (no git remote). No remote has been configured.
 - Celery worker is intentionally single-concurrency with one ping task; beat has no schedule.
 - Tooling warnings accepted for Phase 1: ESLint 9 emits an upstream deprecation warning (ESLint 10 is not yet compatible with `eslint-config-next` plugin peers); Starlette's `TestClient` emits a deprecation warning about `httpx` (migrating to `httpx2` requires an explicit dependency decision).
 - Postgres/Redis are internal-only; there is no published port for GUI clients by default.
