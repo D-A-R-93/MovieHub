@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.db.registry import Base
 
 config = context.config
 
@@ -19,13 +20,21 @@ if config.config_file_name is not None and config.get_section("loggers") is not 
 settings = get_settings()
 configure_logging(settings)
 
-# Phase 1 has no domain models. Phase 2 introduces Base.metadata here.
-target_metadata = None
+target_metadata = Base.metadata
+
+
+def _database_url() -> str:
+    """Prefer an explicit ``sqlalchemy.url`` (used by tests); otherwise use settings."""
+
+    configured = config.get_main_option("sqlalchemy.url")
+    if configured:
+        return configured
+    return settings.database_url
 
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=settings.database_url,
+        url=_database_url(),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -46,7 +55,7 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
-    connectable = create_async_engine(settings.database_url, poolclass=pool.NullPool)
+    connectable = create_async_engine(_database_url(), poolclass=pool.NullPool)
     try:
         async with connectable.connect() as connection:
             await connection.run_sync(do_run_migrations)

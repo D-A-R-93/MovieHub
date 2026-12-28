@@ -1,13 +1,13 @@
 # MovieHub Database Design
 
-Status: **design only in Phase 1** (2026-12-27). No domain tables, Alembic revisions, or seed catalog data exist yet. Alembic is configured and wired to settings, and the first revision is created in Phase 2. This document is the contract that those migrations implement. Table names below are lower-case plural in PostgreSQL; upper-case names appear only in Mermaid ER diagrams.
+Status: **Phase 2 identity/audit foundation implemented** (2026-12-28); the remaining tables are still design-only. Alembic revision `0001_identity_audit` creates `users`, `user_profiles`, `user_preferences`, `user_identities`, `auth_sessions`, and `audit_logs` and has been applied to the development database and tested (downgrade to base + upgrade to head) on `moviehub_test`. No seed catalog data or other domain revisions exist yet; later phases implement the rest of this contract. Table names below are lower-case plural in PostgreSQL; upper-case names appear only in Mermaid ER diagrams.
 
 ## 1. Conventions
 
 - **Engine:** PostgreSQL 17, UTF-8, timezone UTC at the database/container level. All timestamp columns are `timestamptz` (UTC semantics); never naive timestamps.
 - **Primary keys:** `uuid` generated with `gen_random_uuid()` (UUIDv4; time-ordered UUIDv7 may be introduced later without schema change). Join tables use composite natural primary keys as noted.
-- **Naming:** `snake_case`; singular entity names in code map to plural table names. Index and constraint names are explicit and deterministic (`ix_<table>__<cols>`, `uq_<table>__<cols>`, `ck_<table>__<rule>`, `fk_<table>__<ref>`). SQLAlchemy naming conventions enforce this in Phase 2.
-- **Timestamps:** `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()` where rows mutate; `updated_at` is maintained by the persistence layer (no hidden trigger side effects in Phase 2). Append-only tables carry only `created_at` (or domain timestamps).
+- **Naming:** `snake_case`; singular entity names in code map to plural table names. Index and constraint names are explicit and deterministic (`ix_<table>__<cols>`, `uq_<table>__<cols>`, `ck_<table>__<rule>`, `fk_<table>__<ref>`). SQLAlchemy naming conventions in `backend/app/db/base.py` enforce this; Phase 2 constraint/index names match revision `0001_identity_audit` exactly.
+- **Timestamps:** `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()` where rows mutate; `updated_at` is maintained by the ORM (`onupdate=utcnow`) with the database default as fallback (no hidden triggers). Append-only tables carry only `created_at` (or domain timestamps).
 - **Soft deletion:** `deleted_at timestamptz NULL` only where listed (users, user-generated content, lists/collections). Unique constraints that should ignore deleted rows are partial indexes: `UNIQUE (...) WHERE deleted_at IS NULL`. Catalog rows are normally deactivated/merged rather than hard-deleted.
 - **Translations:** normalized per-entity translation tables keyed by `(entity_id, locale)`. `locale` is a BCP-47-style tag (`varchar(10)`, e.g. `fa`, `en`, `fa-IR`); active UI locales in Phase 1 are `fa` and `en`. Fallback order at read time: requested locale → original language when a translation exists → `en` → `fa` → any available translation → original source title. Do not duplicate translations in JSONB.
 - **Enumerated values:** `varchar` with named `CHECK` constraints for stable small state sets (easier, transactional migrations than PostgreSQL `ENUM` types). Application code mirrors these values in Python enums and tests.
@@ -180,9 +180,9 @@ Constraints: `UNIQUE (provider, provider_subject)`, `UNIQUE (user_id, provider)`
 | `created_at`, `last_used_at` | timestamptz | NOT NULL DEFAULT `now()` |
 | `expires_at` | timestamptz | NOT NULL |
 | `revoked_at` | timestamptz | NULL |
-| `revoked_reason` | varchar(32) | NULL; e.g. `logout`, `rotated`, `reuse_detected`, `admin` |
+| `revoked_reason` | varchar(32) | NULL; CHECK IN (`logout`, `rotated`, `reuse_detected`, `account_deleted`, `admin`) |
 
-Indexes: partial `(user_id, expires_at) WHERE revoked_at IS NULL`; `(expires_at)` for cleanup. Rotation inserts a new session row (or rotates hash) and marks the old one revoked in one transaction; reuse of a revoked token revokes the family.
+Indexes: partial `(user_id, expires_at) WHERE revoked_at IS NULL`; `(expires_at)` for cleanup. Rotation inserts a new session row (or rotates hash) and marks the old one revoked in one transaction; reuse of a revoked token revokes the family. Implemented checks: `refresh_token_hash` and `ip_hash` are 64 lowercase hex characters (SHA-256 / HMAC-SHA-256).
 
 ### User preference links and social graph
 
@@ -420,7 +420,7 @@ Indexes: `(host_user_id)`, `(title_id, status)`, `(status, expires_at)`. **Polic
 
 ## 8. Operations
 
-- **`audit_logs`** — append-only administrative/security audit. `id uuid PK`; `actor_user_id uuid NULL FK → users ON DELETE SET NULL` (NULL for system jobs); `action varchar(80) NOT NULL`; `entity_type varchar(60) NULL`; `entity_id uuid NULL`; `request_id varchar(64) NULL`; `ip_hash varchar(64) NULL`; `metadata jsonb NOT NULL DEFAULT '{}'` (diff/context without secrets or raw bodies); `created_at timestamptz NOT NULL DEFAULT now()`. Indexes `(actor_user_id, created_at DESC)`, `(entity_type, entity_id, created_at DESC)`, `(created_at DESC)`. No update/delete API; retention policy established in Phase 13.
+- **`audit_logs`** — append-only administrative/security audit (implemented in revision `0001_identity_audit`). `id uuid PK`; `actor_user_id uuid NULL FK → users ON DELETE SET NULL` (NULL for system jobs); `action varchar(80) NOT NULL`; `entity_type varchar(60) NULL`; `entity_id uuid NULL`; `request_id varchar(64) NULL`; `ip_hash char(64) NULL CHECK (ip_hash ~ '^[0-9a-f]{64}$')` (HMAC-SHA-256 of client IP, never raw); `metadata jsonb NOT NULL DEFAULT '{}'` (diff/context without secrets or raw bodies); `created_at timestamptz NOT NULL DEFAULT now()`. Indexes `(actor_user_id, created_at)`, `(entity_type, entity_id, created_at)`, `(created_at)`. No update/delete API; retention policy established in Phase 13.
 - **`catalog_sync_runs`** — `id uuid PK`; `provider varchar(32) NOT NULL`; `job_type varchar(16) NOT NULL CHECK IN ('full','incremental','refresh')`; `status varchar(16) NOT NULL DEFAULT 'running' CHECK IN ('running','succeeded','partial','failed')`; `cursor text NULL`; `items_processed integer NOT NULL DEFAULT 0 CHECK (items_processed >= 0)`; `items_created integer NOT NULL DEFAULT 0 CHECK (items_created >= 0)`; `items_updated integer NOT NULL DEFAULT 0 CHECK (items_updated >= 0)`; `items_skipped integer NOT NULL DEFAULT 0 CHECK (items_skipped >= 0)`; `items_failed integer NOT NULL DEFAULT 0 CHECK (items_failed >= 0)`; `error_summary varchar(2000) NULL` (sanitized; never credentials/provider payload dumps); `triggered_by_user_id uuid NULL FK → users(id) ON DELETE SET NULL`; `started_at timestamptz NOT NULL DEFAULT now()`; `finished_at timestamptz NULL`. Partial unique `(provider, job_type) WHERE status = 'running'` prevents duplicate concurrent syncs; index `(provider, started_at DESC)`, `(status) WHERE status = 'running'`.
 
 ## 9. Deferred tables (explicitly not in Phase 1 or Phase 2)
@@ -458,16 +458,19 @@ Additional extension points, explicitly deferred:
 
 ## 11. Migration sequence
 
-No revision exists in Phase 1. Planned first revision per phase:
+Applied migrations:
 
-1. **Phase 2:** `users`, `user_profiles`, `user_preferences`, `user_identities`, `auth_sessions`, `audit_logs`. Base naming conventions and helper types.
-2. **Phase 3:** catalog tables (`titles`, `movies`, `tv_shows`, translations, `genres`, `title_genres`, `people`, `credits`, `seasons`, `episodes`, external IDs/ratings/videos), `catalog_sync_runs`; then user favorite links that reference catalog rows (`user_favorites`, `user_favorite_genres`, `user_favorite_people`).
-3. **Phase 6:** `streaming_providers`, `streaming_sources`, `subtitles`.
-4. **Phase 7:** `watch_history`, `watchlists`, `watchlist_items`, `collections`, `collection_items`.
-5. **Phase 8:** keywords/moods and recommendation caches (separate migration).
-6. **Phase 9:** `watch_parties`, `watch_party_members`, `watch_party_messages`.
-7. **Phase 10:** `ratings`, `reviews`, `review_comments`, `reports`, `moderation_actions`, `user_follows`, `user_activity`, `subscriptions`, `notification_preferences`, `notifications` (its `watch_party_id` FK references the Phase 9 table).
-8. **Phase 12:** identity/provider field extensions only if required; no new credential storage.
-9. **Phase 13:** operational indexes, partitioning/retention, and any performance-driven additions with measured query evidence.
+1. **Phase 2 — `0001_identity_audit` (implemented 2026-12-28):** `users`, `user_profiles`, `user_preferences`, `user_identities`, `auth_sessions`, `audit_logs` with full downgrade. SQLAlchemy base naming conventions/mixins live in `backend/app/db/base.py`. Verified by `tests/integration/test_migrations.py` (downgrade to base + upgrade to head on `moviehub_test`) and applied to the development database via `make migrate`.
+
+Planned migrations (not yet created):
+
+1. **Phase 3:** catalog tables (`titles`, `movies`, `tv_shows`, translations, `genres`, `title_genres`, `people`, `credits`, `seasons`, `episodes`, external IDs/ratings/videos), `catalog_sync_runs`; then user favorite links that reference catalog rows (`user_favorites`, `user_favorite_genres`, `user_favorite_people`).
+2. **Phase 6:** `streaming_providers`, `streaming_sources`, `subtitles`.
+3. **Phase 7:** `watch_history`, `watchlists`, `watchlist_items`, `collections`, `collection_items`.
+4. **Phase 8:** keywords/moods and recommendation caches (separate migration).
+5. **Phase 9:** `watch_parties`, `watch_party_members`, `watch_party_messages`.
+6. **Phase 10:** `ratings`, `reviews`, `review_comments`, `reports`, `moderation_actions`, `user_follows`, `user_activity`, `subscriptions`, `notification_preferences`, `notifications` (its `watch_party_id` FK references the Phase 9 table).
+7. **Phase 12:** identity/provider field extensions only if required; no new credential storage.
+8. **Phase 13:** operational indexes, partitioning/retention, and any performance-driven additions with measured query evidence.
 
 Migration rules: every schema change ships as an Alembic revision with a tested upgrade path on an empty database and on a database at the previous revision; destructive operations use expand/migrate/contract across releases; integration tests assert the critical constraints listed above (uniqueness, FKs, checks, subtype invariants, policy invariants); test fixtures are synthetic and never contain real provider credentials or unlicensed content.

@@ -17,6 +17,7 @@ from app.core.middleware import (
 )
 from app.db.engine import check_database, create_database_engine
 from app.db.redis import check_redis, create_redis_client
+from app.db.session import create_session_factory
 from app.services.readiness import ReadinessService
 
 
@@ -33,6 +34,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await check_redis(redis_client)
 
     app.state.engine = engine
+    app.state.session_factory = create_session_factory(engine)
     app.state.redis = redis_client
     app.state.readiness = ReadinessService(
         checks={"database": database_check, "redis": redis_check},

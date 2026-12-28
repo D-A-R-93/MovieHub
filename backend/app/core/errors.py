@@ -12,6 +12,27 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = structlog.get_logger(__name__)
 
+
+class AppError(Exception):
+    """An expected domain error rendered with the uniform error envelope."""
+
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        *,
+        details: list[dict[str, str]] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.details = details
+        self.headers = dict(headers) if headers else None
+
+
 _STATUS_CODES: dict[int, str] = {
     400: "bad_request",
     401: "unauthorized",
@@ -59,6 +80,8 @@ def _error_response(
 ) -> JSONResponse:
     request_id = get_request_id(request)
     response_headers = dict(headers or {})
+    if "Cache-Control" not in response_headers:
+        response_headers["Cache-Control"] = "no-store"
     if request_id:
         response_headers["X-Request-ID"] = request_id
     return JSONResponse(
@@ -73,7 +96,39 @@ def _error_response(
     )
 
 
+def error_response(
+    request: Request,
+    *,
+    status_code: int,
+    code: str,
+    message: str,
+    details: list[dict[str, str]] | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> JSONResponse:
+    """Public helper for endpoints that must return an error envelope directly."""
+
+    return _error_response(
+        request,
+        status_code=status_code,
+        code=code,
+        message=message,
+        details=details,
+        headers=headers,
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(AppError)
+    async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
+        return _error_response(
+            request,
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            details=exc.details,
+            headers=exc.headers,
+        )
+
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         code = _STATUS_CODES.get(exc.status_code, "http_error")

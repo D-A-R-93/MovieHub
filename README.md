@@ -1,13 +1,14 @@
 # MovieHub
 
-MovieHub is a Persian-first (RTL), bilingual (English LTR) movie and TV discovery and social platform. This repository currently contains **Phase 0 and Phase 1 only**: the architecture, target database design, and a running, tested infrastructure foundation. No catalog, authentication, streaming, recommendation, or social features are implemented yet — those arrive phase by phase (see [docs/roadmap.md](docs/roadmap.md)).
+MovieHub is a Persian-first (RTL), bilingual (English LTR) movie and TV discovery and social platform. This repository currently contains **Phases 0–2**: the architecture, database design, a running infrastructure foundation, and the authentication/user-management foundation (identity tables, Argon2id passwords, rotating refresh sessions, CSRF-protected cookies, Redis rate limiting, profile/preferences APIs, audit logging, and account deletion). No catalog, search, streaming, recommendations, social features, Watch Party, admin UI, or Telegram integration are implemented yet — those arrive phase by phase (see [docs/roadmap.md](docs/roadmap.md)).
 
 > **Content rights:** MovieHub never assumes that metadata providers grant streaming or redistribution rights. It does not scrape unauthorized streaming sites, proxy protected video, circumvent DRM, or redistribute copyrighted media. Future playback is limited to authorized provider deep links or approved partner integrations. No provider credentials belong in this repository or in frontend code.
 
-## What runs in Phase 1
+## What runs today (Phases 0–2)
 
 - **One browser origin:** Nginx on `http://localhost:8080` routes `/api/*` and `/health/*` to FastAPI and everything else to Next.js.
 - **Backend:** FastAPI (Python 3.13) with typed settings, structured JSON logs, request IDs, allowed-host checks, explicit CORS, uniform error envelopes, `/health/live` and `/health/ready`.
+- **Identity and users (Phase 2):** Alembic revision `0001_identity_audit` creates `users`, `user_profiles`, `user_preferences`, `user_identities`, `auth_sessions`, and `audit_logs`. Layered `auth`, `users`, and `audit` modules under `backend/app/modules/` provide registration, login, refresh rotation with reuse detection, logout, CSRF-protected cookie auth (Bearer supported for non-browser clients), profile/preferences updates, account deletion/anonymization, Redis-backed hashed rate limiting, and audit logging. There is no frontend login UI yet (product UI is Phase 5).
 - **Worker:** Celery worker and beat against Redis (logical DBs 1 and 2) with a dependency-free `system.ping` task; no scheduled jobs yet.
 - **Data:** PostgreSQL 17 (with an isolated `moviehub_test` database for integration tests) and Redis 7.4 with AOF on named volumes. Only Nginx is published to the host.
 - **Frontend:** Next.js 16 App Router, TypeScript strict, Tailwind CSS v4, shadcn/ui configuration, TanStack Query provider, and a minimal bilingual infrastructure status shell at `/fa` (default, RTL) and `/en` (LTR). It is not the Phase 5 product UI and shows no fake catalog.
@@ -38,7 +39,33 @@ Then open:
 
 `GET /` redirects to `/fa`. The frontend's internal `GET /api/health` is only for the container healthcheck and is not exposed through Nginx (Nginx sends `/api/` to FastAPI).
 
-`make dev` creates a local `.env` with mode `600` and random `POSTGRES_PASSWORD` / `JWT_SECRET` values when one does not exist. It never overwrites an existing `.env`. Plain `docker compose up --build --wait` also works once `.env` exists.
+`make dev` creates a local `.env` with mode `600` and random `POSTGRES_PASSWORD` / `JWT_SECRET` values when one does not exist. It never overwrites an existing `.env`. Plain `docker compose up --build --wait` also works once `.env` exists. After pulling or creating new migrations, run `make migrate` once against the running PostgreSQL.
+
+## Phase 2 auth and user API
+
+All routes are under the same origin (`http://localhost:8080/api/v1`). Cookie-authenticated mutations require `X-CSRF-Token` matching the non-HttpOnly `mh_csrf` cookie (fetch one with `GET /auth/csrf`). `Authorization: Bearer <access-token>` skips CSRF and takes precedence over cookies.
+
+| Method & path | Purpose |
+| --- | --- |
+| `GET /auth/csrf` | Issue/rotate the CSRF cookie and return its token |
+| `POST /auth/register` | Create account + profile/preferences + session; sets `mh_access`, `mh_refresh`, `mh_csrf` cookies and returns user + CSRF token |
+| `POST /auth/login` | Login by username or email (case-insensitive); generic failure message to avoid account enumeration |
+| `POST /auth/refresh` | Rotate the refresh session; replaying a revoked refresh token revokes all active sessions for that user |
+| `POST /auth/logout` | Revoke the current session (from refresh token, or access token when refresh is absent); clears cookies; idempotent |
+| `GET /users/me` | Current user with profile and preferences (requires auth) |
+| `PATCH /users/me/profile` | Update display name, bio, avatar/banner URLs, locale, visibility (cookie auth requires CSRF) |
+| `PATCH /users/me/preferences` | Update locale, region, spoiler level, autoplay/reduced-motion/recommendation flags |
+| `DELETE /users/me` | Verify current password, revoke all sessions, remove identities, anonymize user/profile/preferences, clear cookies |
+
+Security defaults: Argon2id password hashes; HS256 access JWT (15 minutes, `iss=moviehub`, `aud=moviehub-api`) plus opaque refresh token (30 days) stored only as a SHA-256 hash in `auth_sessions`; `mh_access` (`Path=/`, HttpOnly), `mh_refresh` (`Path=/api/v1/auth`, HttpOnly), `mh_csrf` (`Path=/`, readable by JS); `SameSite=Lax` and `Secure` when `APP_ENV=production`. Redis fixed-window rate limits cover registration (by IP hash), login (by IP hash and identifier), and refresh (by IP hash) with `429 rate_limited` + `Retry-After`; keys are HMAC-SHA-256 digests, never raw IPs/identifiers. Audit rows (`audit_logs`) hash IPs with HMAC-SHA-256 and never store passwords, emails, raw tokens, or raw IPs.
+
+Admin bootstrap uses the server-side CLI (no default admin password, no public endpoint):
+
+```bash
+docker compose exec -T backend python -m app.cli promote-admin <username-or-email>
+```
+
+It promotes only an existing active user, is idempotent, and writes an `admin.bootstrap_promoted` audit row.
 
 ## Services
 
@@ -48,10 +75,10 @@ Then open:
 | `redis` | `redis:7.4-alpine` | `redis-cli ping` | AOF everysec; internal only |
 | `backend` | `backend/Dockerfile`, target `dev` | `/health/live` via Python `urllib` | Request-scoped DB/Redis clients; never runs migrations |
 | `worker` | `backend/Dockerfile`, target `dev` | Celery `inspect ping` | `--pool=solo --concurrency=1`; `system.ping` only |
-| `scheduler` | `backend/Dockerfile`, target `dev` | `/proc/1/cmdline` contains `celery.*beat` | Beat schedule empty in Phase 1 |
+| `scheduler` | `backend/Dockerfile`, target `dev` | `/proc/1/cmdline` contains `celery.*beat` | Beat schedule empty so far |
 | `frontend` | `frontend/Dockerfile`, target `dev` | internal `/api/health` on port 3000 | Next.js dev server |
 | `nginx` | `infra/nginx/Dockerfile` (`nginx:1.30.9-alpine`) | `/nginx-health` | Publishes `${NGINX_PORT:-8080}:80`; resolves upstreams via Docker DNS |
-| `migrate` (`tools` profile) | `backend/Dockerfile`, target `dev` | — | One-shot `alembic upgrade head`; no revisions yet |
+| `migrate` (`tools` profile) | `backend/Dockerfile`, target `dev` | — | One-shot `alembic upgrade head`; includes revision `0001_identity_audit` |
 | `e2e` (`tools` profile) | `frontend/Dockerfile.e2e` | — | Playwright 1.66.1 tool image with bundled browsers; not an application image |
 
 PostgreSQL and Redis are not published to the host. Use `docker compose exec postgres psql -U moviehub -d moviehub` or a temporary port-forward if needed.
@@ -64,7 +91,7 @@ PostgreSQL and Redis are not published to the host. Use `docker compose exec pos
 | `make down` | Stops and removes containers and the network; named data volumes are kept |
 | `make logs` | Follows logs from all services |
 | `make ps` | Shows all containers and health state |
-| `make migrate` | Runs the one-shot Alembic service (configured; no revisions in Phase 1) |
+| `make migrate` | Runs the one-shot Alembic service (`alembic upgrade head`, revision `0001_identity_audit`) |
 | `make check` | Ruff format check, Ruff lint, mypy (backend) and ESLint, `tsc --noEmit` (frontend) in rebuilt containers |
 | `make test` | Backend pytest (unit + real-stack integration) and frontend Vitest in rebuilt containers; requires the stack running |
 | `make test-e2e` | Playwright smoke tests through Nginx in the dedicated `e2e` tool container |
@@ -80,17 +107,22 @@ PostgreSQL and Redis are not published to the host. Use `docker compose exec pos
 | `POSTGRES_USER` | `moviehub` | PostgreSQL role and database owner |
 | `POSTGRES_PASSWORD` | blank in example; generated hex by `make dev` | Required. Embedded in connection URLs, so use URL-safe characters |
 | `POSTGRES_DB` | `moviehub` | Primary database; the init script also creates `${POSTGRES_DB}_test` |
-| `JWT_SECRET` | blank in example; generated hex by `make dev` | Required server-side signing secret (≥ 32 chars; reserved for Phase 2 auth) |
+| `JWT_SECRET` | blank in example; generated hex by `make dev` | Required server-side signing secret (≥ 32 chars); signs access JWTs and keys HMACs for IP hashes and rate-limit keys |
 | `LOG_LEVEL` | `INFO` | Backend/worker/scheduler log level |
 | `CORS_ALLOWED_ORIGINS` | empty | Comma-separated explicit origins; wildcard `*` is rejected. Same-origin traffic through Nginx needs no CORS entry |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1,nginx,testserver` | Comma-separated Host allowlist; `*` and empty lists are rejected |
 | `NGINX_PORT` | `8080` | Host port published by Nginx |
-| `TMDB_API_KEY` | commented out | Reserved for Phase 3; not loaded in Phase 1 |
-| `TELEGRAM_BOT_TOKEN` | commented out | Reserved for Phase 12; not loaded in Phase 1 |
+| `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_SECONDS` | `900`, `2592000` (commented defaults) | Access JWT / refresh session lifetimes; bounds enforced by settings |
+| `AUTH_RATE_LIMIT_ENABLED` | `true` (commented default) | Enable Redis rate limiting for auth endpoints |
+| `AUTH_LOGIN_MAX_ATTEMPTS`, `AUTH_LOGIN_WINDOW_SECONDS` | `10`, `900` | Login limits per IP hash and per normalized identifier |
+| `AUTH_REGISTER_MAX_ATTEMPTS`, `AUTH_REGISTER_WINDOW_SECONDS` | `5`, `3600` | Registration limit per IP hash |
+| `AUTH_REFRESH_MAX_ATTEMPTS`, `AUTH_REFRESH_WINDOW_SECONDS` | `60`, `300` | Refresh limit per IP hash |
+| `TMDB_API_KEY` | commented out | Reserved for Phase 3; not loaded yet |
+| `TELEGRAM_BOT_TOKEN` | commented out | Reserved for Phase 12; not loaded yet |
 
 Compose supplies derived, non-secret application settings to containers: `APP_ENV=development`, `DATABASE_URL` (PostgreSQL logical database `moviehub`), `TEST_DATABASE_URL` (`moviehub_test`), `REDIS_URL` (`/0` cache/rate-limit state), `TEST_REDIS_URL` (`/15`), `CELERY_BROKER_URL` (`/1`), `CELERY_RESULT_BACKEND` (`/2`), and `NO_PROXY` for internal hosts. Secrets are passed as individual environment entries, never by mounting `.env` or baking it into images.
 
-Phase 1 requires **no third-party API keys**. Production mode enforces stronger guards (no docs, no wildcard hosts/CORS, explicit allowlists); see `backend/app/core/config.py` and its tests.
+Phases 0–2 require **no third-party API keys**. Production mode enforces stronger guards (no docs, no wildcard hosts/CORS, explicit allowlists); see `backend/app/core/config.py` and its tests.
 
 ## Repository layout
 
@@ -98,13 +130,18 @@ Phase 1 requires **no third-party API keys**. Production mode enforces stronger 
 backend/                 FastAPI app, tests, Alembic config, Dockerfile
   app/
     main.py              application factory
-    core/                config, logging, middleware, errors
+    cli.py               server-side admin bootstrap CLI (`promote-admin`)
+    core/                config, logging, middleware, errors, UTC helper
     api/                 health router and /api/v1 router mount
-    db/                  request-scoped PostgreSQL engine and Redis client
+    db/                  declarative base/mixins, async session factory, engine, Redis client
+    modules/
+      auth/              security, cookies, rate limiting, sessions, dependencies, router
+      users/             models, schemas, repository, service, router
+      audit/             audit model and repository
     services/readiness.py  readiness probing
     worker/              Celery app and ping task
-  migrations/            Alembic environment (no revisions yet)
-  tests/                 unit tests and integration/ real-stack tests
+  migrations/            Alembic environment + versions/0001_identity_audit.py
+  tests/                 unit tests and integration/ real-stack tests (auth, users, rate limits, CLI, migrations)
 frontend/                Next.js app, tests, Playwright smoke, Dockerfiles
   src/app/[locale]/      bilingual infrastructure status page
   src/app/api/health/    internal container health route
@@ -141,8 +178,8 @@ make test-e2e    # Playwright smoke via Nginx from the e2e tool image
 make verify      # HTTP + container health checks
 ```
 
-- Backend tests include real-stack integration tests against `moviehub_test` (PostgreSQL) and Redis logical database `15`, exercising readiness and a Celery `system.ping` round trip. Guards refuse to run against the development database or a non-test Redis database.
-- Frontend unit tests cover locale configuration and the readiness panel states (ready, degraded 503, unreachable, invalid payload, retry recovery) with mocked `fetch`.
+- Backend tests include unit tests for password hashing/tokens/cookies/schemas/settings and real-stack integration tests against `moviehub_test` (PostgreSQL) and Redis logical database `15`: migration downgrade to base + upgrade to head with constraint/index assertions, registration/login/refresh/reuse-detection/logout, CSRF and Bearer behavior, profile/preferences validation, account deletion/re-registration, Redis rate-limit keys and `Retry-After`, audit privacy (hashed IPs, no secrets), admin CLI, readiness, and a Celery `system.ping` round trip. Guards refuse to run against the development database or a non-test Redis database.
+- Frontend unit tests cover locale configuration and the readiness panel states (ready, degraded 503, unreachable, invalid payload, retry recovery) with mocked `fetch`. There are no frontend auth flows yet.
 - E2E smoke tests load `/` → `/fa` redirect, Persian RTL, English LTR, live readiness through Nginx, and locale switching using Chromium from `mcr.microsoft.com/playwright:v1.66.1-noble` (browsers are bundled in that image; no browser CDN download is required at build time).
 - Production targets build locally with `make build-prod`; they run as non-root `app` (uid 1001). Production TLS/deployment is Phase 13.
 
@@ -162,15 +199,18 @@ The GitHub Actions workflow `.github/workflows/ci.yml` runs the same targets on 
 | Tests fail with a database/Redis guard error | Tests only connect to `*_test` databases and Redis DB 15. Check `.env` and `TEST_DATABASE_URL` / `TEST_REDIS_URL` rather than pointing tests at dev data. |
 | `make down` then `make dev` loses nothing | `make down` keeps named volumes. Only `down -v` removes data. |
 
-## Known limitations in Phase 1
+## Known limitations in Phases 0–2
 
-- No product features: no authentication, catalog, search, streaming, player, watchlists, recommendations, social features, Watch Party, admin, or Telegram integration. Database tables other than future Alembic bookkeeping do not exist yet.
+- Product features beyond identity/users are not implemented yet: no catalog, search, streaming, player, watchlists, recommendations, social features, Watch Party, admin UI, or Telegram integration. Only the Phase 2 identity/audit tables exist beyond Alembic bookkeeping.
+- No frontend authentication screens yet; auth/user APIs are JSON endpoints exercised by backend tests and curl.
+- Refresh tokens are opaque per-session credentials (not classic JWT refresh tokens); this is intentional so reuse detection and server-side revocation are authoritative.
+- Local environment is HTTP only on `localhost:8080`, so cookies are not `Secure` locally (they are `Secure` when `APP_ENV=production`); TLS/HSTS and production deployment hardening are Phase 13.
+- No email verification, password-reset, OAuth, or Telegram identity flows yet (email verification field exists; OAuth/Telegram arrive in later phases).
 - No live reload in local Compose because source is baked into images (macOS Desktop bind-mount restriction).
-- Local environment is HTTP only on `localhost:8080`; TLS/HSTS and production deployment hardening are Phase 13.
 - Celery worker is intentionally single-concurrency with one ping task; beat has no schedule.
-- Tooling warnings accepted for Phase 1: ESLint 9 emits an upstream deprecation warning (ESLint 10 is not yet compatible with `eslint-config-next` plugin peers); Starlette's `TestClient` emits a deprecation warning about `httpx` (migrating to `httpx2` requires an explicit dependency decision).
+- Tooling warnings accepted so far: ESLint 9 emits an upstream deprecation warning (ESLint 10 is not yet compatible with `eslint-config-next` plugin peers); Starlette's `TestClient` emits a deprecation warning about `httpx` (migrating to `httpx2` requires an explicit dependency decision).
 - Postgres/Redis are internal-only; there is no published port for GUI clients by default.
 
-## Phase 2 starting point
+## Phase 3 starting point
 
-Phase 2 begins only after this Phase 1 foundation is accepted. Start with the SQLAlchemy 2.x declarative base and naming conventions, the first Alembic revision for `users`, `user_profiles`, `user_preferences`, `user_identities`, `auth_sessions`, and `audit_logs` as specified in [docs/database.md](docs/database.md), then build authentication modules (`router → service → repository → models`) with Argon2id, rotating refresh sessions, CSRF-protected cookies, rate limiting, and integration tests against `moviehub_test`. Do not begin catalog/provider work until Phase 2 tests pass. See [docs/roadmap.md](docs/roadmap.md#immediate-next-steps-after-phase-1) for the full handoff list.
+Phase 3 starts only after Phase 2 is accepted. Implement TMDB metadata integration and the catalog schema in a new Alembic revision (`titles`, `movies`, `tv_shows`, translations, genres, people, credits, seasons, episodes, external IDs/ratings/videos, `catalog_sync_runs`, and catalog-linked user favorites) as specified in [docs/database.md](docs/database.md). Keep the TMDB API key server-side only, implement a fake/offline adapter path for tests when the key is absent, document required configuration, and respect TMDB attribution/terms; never scrape unauthorized streaming sites or store protected media. Do not begin Phase 4 search/UI work until Phase 3 tests pass.

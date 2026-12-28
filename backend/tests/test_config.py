@@ -116,3 +116,49 @@ def test_redis_urls_require_redis_scheme(
 ) -> None:
     with pytest.raises(ValidationError, match="Redis"):
         Settings(**{**valid_settings_kwargs, field: "http://redis:6379/0"})
+
+
+def test_auth_token_and_rate_limit_defaults_and_bounds(
+    valid_settings_kwargs: dict[str, Any],
+) -> None:
+    settings = Settings(**valid_settings_kwargs)
+    assert settings.access_token_ttl_seconds == 900
+    assert settings.refresh_token_ttl_seconds == 2592000
+    assert settings.auth_rate_limit_enabled is True
+    assert settings.auth_login_max_attempts == 10
+    assert settings.auth_login_window_seconds == 900
+    assert settings.auth_register_max_attempts == 5
+    assert settings.auth_register_window_seconds == 3600
+    assert settings.auth_refresh_max_attempts == 60
+    assert settings.auth_refresh_window_seconds == 300
+
+    overridden = Settings(
+        **{
+            **valid_settings_kwargs,
+            "access_token_ttl_seconds": 60,
+            "refresh_token_ttl_seconds": 300,
+            "auth_rate_limit_enabled": False,
+            "auth_login_max_attempts": 1,
+            "auth_login_window_seconds": 60,
+            "auth_register_max_attempts": 1,
+            "auth_register_window_seconds": 60,
+            "auth_refresh_max_attempts": 1,
+            "auth_refresh_window_seconds": 60,
+        }
+    )
+    assert overridden.access_token_ttl_seconds == 60
+    assert overridden.refresh_token_ttl_seconds == 300
+    assert overridden.auth_rate_limit_enabled is False
+
+    invalid_overrides: list[dict[str, Any]] = [
+        {"access_token_ttl_seconds": 59},
+        {"access_token_ttl_seconds": 86401},
+        {"refresh_token_ttl_seconds": 299},
+        {"refresh_token_ttl_seconds": 31536001},
+        {"auth_login_max_attempts": 0},
+        {"auth_register_window_seconds": 0},
+        {"auth_refresh_max_attempts": 0},
+    ]
+    for invalid in invalid_overrides:
+        with pytest.raises(ValidationError):
+            Settings(**{**valid_settings_kwargs, **invalid})

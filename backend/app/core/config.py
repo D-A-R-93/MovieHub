@@ -58,6 +58,17 @@ class Settings(BaseSettings):
     redis_connect_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
     readiness_timeout_seconds: float = Field(default=1.5, gt=0, le=10)
 
+    access_token_ttl_seconds: int = Field(default=900, ge=60, le=86400)
+    refresh_token_ttl_seconds: int = Field(default=2592000, ge=300, le=31536000)
+
+    auth_rate_limit_enabled: bool = True
+    auth_login_max_attempts: int = Field(default=10, ge=1, le=1000)
+    auth_login_window_seconds: int = Field(default=900, ge=1, le=86400)
+    auth_register_max_attempts: int = Field(default=5, ge=1, le=1000)
+    auth_register_window_seconds: int = Field(default=3600, ge=1, le=86400)
+    auth_refresh_max_attempts: int = Field(default=60, ge=1, le=10000)
+    auth_refresh_window_seconds: int = Field(default=300, ge=1, le=86400)
+
     @field_validator("cors_allowed_origins", "allowed_hosts", mode="before")
     @classmethod
     def _split_comma_separated(cls, value: object) -> object:

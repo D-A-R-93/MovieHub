@@ -57,23 +57,38 @@ Verification record (2026-12-27, local host):
 
 Known accepted warnings/tooling notes: ESLint 9 emits an upstream deprecation warning (ESLint 10 currently conflicts with `eslint-config-next` plugin peers), and Starlette's `TestClient` emits a deprecation warning about using `httpx` (moving to `httpx2` needs explicit dependency approval).
 
-## Phase 2 — Database models, migrations, authentication, user management ⏳
+## Phase 2 — Database models, migrations, authentication, user management ✅
 
-Goal: first real Alembic revision and secure account foundation.
+Goal: first real Alembic revision and secure account foundation. **Completed 2026-12-28.**
 
-Deliverables:
+Implemented deliverables:
 
-- SQLAlchemy 2.x declarative base and naming conventions; Alembic revision(s) for identity tables: `users`, `user_profiles`, `user_preferences`, `user_identities`, `auth_sessions`, `audit_logs`. UUID PKs, timestamps, uniqueness, indexes, soft deletion, constraints as in [database.md](database.md).
-- Settings/users/auth modules with `router → service → repository → models`, API schemas under `/api/v1`.
-- Registration/login/logout/refresh; Argon2id password hashing; rotating refresh sessions persisted hashed; HttpOnly cookies plus CSRF protection; rate limiting in Redis.
-- Profile and preference endpoints; account deletion workflow; admin role bootstrap policy (no default password).
-- First real migration test: upgrade from empty test DB (and downgrade where supported), constraint and uniqueness integration tests.
+- SQLAlchemy 2.x `Base` with deterministic naming conventions, UUID/timestamp mixins, async session factory, and model registry (`backend/app/db/`).
+- Alembic revision `0001_identity_audit` creates `users`, `user_profiles`, `user_preferences`, `user_identities`, `auth_sessions`, `audit_logs` with UUID PKs, timezone-aware timestamps, check constraints, expression/partial unique indexes, FK cascade/`SET NULL` rules, and a full downgrade path. Applied to the development database; tested downgrade-to-base + upgrade-to-head on `moviehub_test`.
+- Layered modules `app/modules/auth`, `app/modules/users`, and `app/modules/audit` (`router → service → repository → models`) with Pydantic request/response schemas and uniform error envelopes.
+- Registration, login (username or email, case-insensitive), refresh rotation, logout, and account deletion endpoints: `GET /api/v1/auth/csrf`, `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `GET /api/v1/users/me`, `PATCH /api/v1/users/me/profile`, `PATCH /api/v1/users/me/preferences`, `DELETE /api/v1/users/me`.
+- Argon2id password hashes (timing-equalized failure path for unknown users); HS256 access JWT (15 min) + opaque refresh token (30 days) stored only as SHA-256 hash; refresh rotation marks the old session `rotated`; reuse of a revoked token revokes all active sessions for the user (`reuse_detected`) and writes `auth.refresh_reuse_detected`; expired refresh tokens are rejected without reuse revocation.
+- Cookies: `mh_access` (HttpOnly, `Path=/`), `mh_refresh` (HttpOnly, `Path=/api/v1/auth`), `mh_csrf` (readable, `Path=/`); `SameSite=Lax`, `Secure` only when `APP_ENV=production`. Double-submit CSRF check (`X-CSRF-Token`) on register/login/refresh/logout and cookie-authenticated profile/preferences/delete mutations; Bearer auth skips CSRF and takes precedence; malformed Bearer headers do not fall back to cookies.
+- Redis fixed-window atomic Lua rate limiting with HMAC-SHA-256 hashed keys for `register`, `login-ip`, `login-identifier`, and `refresh` scopes; `429 rate_limited` with `Retry-After`.
+- Profile/preferences validation (locale, visibility, spoiler level, ISO-3166 region normalization, http/https URL validation, rejected unknown/nullable-field abuse); account deletion verifies the current password, revokes all sessions, deletes identities, anonymizes the user/profile/preferences, writes `user.account_deleted` with `sessions_revoked`, and clears cookies; old username/email can be re-registered.
+- Audit trail for `auth.register`, `auth.login`, `auth.login_failed`, `auth.logout`, `auth.refresh_reuse_detected`, `user.account_deleted`, `admin.bootstrap_promoted`; IPs are stored only as HMAC-SHA-256 hashes; audit metadata/session rows contain no passwords, emails, raw tokens, or raw IPs.
+- Server-side admin bootstrap CLI: `python -m app.cli promote-admin <identifier>` (active users only, idempotent, audited; no default admin credential or public endpoint). Optional auth/rate-limit settings documented in `.env.example` and passed through Compose with defaults.
+- Unit tests (`tests/test_auth_security.py`, `tests/test_config.py`) and real-stack integration tests (`tests/integration/test_migrations.py`, `test_auth_api.py`, `test_users_api.py`, `test_rate_limit.py`, `test_cli_and_audit.py`).
 
-Exit criteria: auth/user integration tests pass against the test database; tokens/cookies cannot bypass CSRF or authorization tests; migration upgrade/downgrade is reproducible; no secrets or raw tokens logged; account enumeration protections tested.
+Exit criteria verification (2026-12-28):
+
+- Migration upgrade/downgrade reproducible on the test database: `test_migration_downgrade_to_base_and_upgrade_to_head` passes and asserts tables, named constraints, and expression/partial indexes.
+- Auth/user integration tests pass against PostgreSQL `moviehub_test` and Redis logical DB 15, covering registration, duplicate conflicts, validation envelopes without password echo, login enumeration resistance, suspended-user rejection, refresh rotation/reuse, logout idempotency, expired tokens/sessions, tampering/wrong-secret/malformed tokens, CSRF missing/wrong/matching, Bearer precedence, profile/preferences validation, account deletion/anonymization/re-registration.
+- Rate-limit tests verify `429` envelopes, `Retry-After`, hashed/namespaced Redis keys, TTLs, cross-IP identifier limiting, and absence of raw IPs/identifiers in keys.
+- Audit/CLI tests verify hashed IPs, no secrets/identifiers in audit rows, promotion/idempotency/failure exit codes, and audit metadata.
+- Quality gates: `ruff format --check`, `ruff check`, and strict `mypy app tests` pass; `make check` and `make test` pass in containers (backend unit + integration and frontend Vitest); `make verify` passes against the rebuilt stack; curl smoke through Nginx verifies register → me → profile update → refresh → logout → 401 and validation envelope; `make test-e2e` Playwright smoke passes; admin CLI smoke passes in the running backend container (`Promoted`, idempotent already-admin exit 0, unknown user exit 1).
+- Dependencies added with explicit approval: `argon2-cffi`, `PyJWT`, `email-validator` (locked in `backend/uv.lock`).
 
 ## Phase 3 — TMDB integration and movie/TV catalog ⏳
 
 Goal: normalized catalog populated from a server-side metadata provider.
+
+Starting point: Phase 2 is complete; the identity/audit tables and layered module pattern are in place. Phase 3 adds a new Alembic revision for catalog tables and integrates TMDB server-side only (documenting required `TMDB_API_KEY`, with an injectable/fake adapter for tests when the key is absent); do not begin Phase 4 search until Phase 3 tests pass.
 
 Deliverables:
 
@@ -219,10 +234,10 @@ Deliverables:
 
 Exit criteria: all quality gates green in CI; security audit findings fixed or explicitly accepted; backup/restore rehearsed; production-like deployment smoke tests pass including TLS; no known critical/high vulnerabilities; runbooks verified; release checklist signed off.
 
-## Immediate next steps after Phase 1
+## Immediate next steps after Phase 2
 
-1. Git is initialized on `main`, `origin` is `git@github.com:D-A-R-93/MovieHub.git`, and the initial CI run passed (run 52249304563).
-2. Read [architecture.md](architecture.md) and [database.md](database.md) with the Phase 2 plan.
-3. Phase 2 starts with the SQLAlchemy base/naming conventions, first Alembic revision for identity/audit tables, then auth modules and tests. Do not begin catalog/provider work until Phase 2 tests pass.
-4. Add `asyncio`/HTTP test client modernization decision for the Starlette `httpx` deprecation warning when adding new test dependencies (requires explicit approval before installing `httpx2`).
-5. Consider ESLint 10 once `eslint-config-next`'s plugin peers support it; currently pinned to ESLint 9.39.5 which emits an upstream deprecation warning. Revisit during Phase 13 tooling refresh if not earlier.
+1. Phase 3 starts with the catalog Alembic revision and TMDB integration interface/adapters; read [architecture.md](architecture.md) and [database.md](database.md) for the catalog contract. Do not begin catalog/provider work until the Phase 2 state is accepted.
+2. Keep the TMDB API key server-side and document it (`.env.example` commented placeholder); if the key is absent, implement the integration interface and a fake adapter for tests rather than failing silently.
+3. Revisit the Starlette `TestClient` `httpx` deprecation warning when new test dependencies are approved (`httpx2` requires explicit dependency approval and was previously declined).
+4. Consider ESLint 10 once `eslint-config-next`'s plugin peers support it; currently pinned to ESLint 9.39.5 which emits an upstream deprecation warning. Revisit during Phase 13 tooling refresh if not earlier.
+5. CI for the Phase 2 commit should be confirmed on GitHub Actions after pushing (`main`); the Phase 1 baseline run was 52249304563.

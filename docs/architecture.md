@@ -1,6 +1,6 @@
 # MovieHub Architecture
 
-Status: **Phase 0 and Phase 1 implemented** (2026-12-27). This document describes both the foundation that exists today and the target architecture that later phases must follow. Sections about domain features are designs, not claims that those features are implemented.
+Status: **Phases 0–2 implemented** (Phase 1 completed 2026-12-27; Phase 2 completed 2026-12-28). This document describes both the foundation that exists today and the target architecture that later phases must follow. Sections about domain features are designs, not claims that those features are implemented.
 
 ## 1. Goals and constraints
 
@@ -12,7 +12,7 @@ Non-negotiable constraints:
 - **One browser origin.** Nginx publishes a single origin (`http://localhost:8080` locally). It sends `/api/` and `/health/` to FastAPI and every other path to Next.js. Browser code uses relative URLs only. This keeps cookies same-origin and makes the same frontend usable as a Telegram Mini App.
 - **PostgreSQL is the source of truth.** Redis holds cache entries, rate limits, Celery broker/result data, and ephemeral real-time state. Redis is never the only home of durable data.
 - **Rights-aware by design.** Metadata provider APIs do not grant streaming or redistribution rights. The product links to providers and plays only through integrations that are permitted to do so. There is no scraping of unauthorized streaming sites, no DRM circumvention, no re-encoding or redistribution of protected video, and no claim that availability implies a right to watch or to host a watch party.
-- **Secrets stay server-side.** Provider credentials, bot tokens, signing keys, and database passwords live only in server environment variables or a secret manager. They are never committed, shipped to the browser, written to logs, or stored in the database. Phase 1 needs no third-party credentials at all.
+- **Secrets stay server-side.** Provider credentials, bot tokens, signing keys, and database passwords live only in server environment variables or a secret manager. They are never committed, shipped to the browser, written to logs, or stored in the database. Phases 0–2 need no third-party credentials; TMDB and Telegram keys are reserved for later phases.
 
 ## 2. System context
 
@@ -47,12 +47,17 @@ The browser never talks to PostgreSQL, Redis, FastAPI's internal port, or extern
 backend/
   app/
     main.py              # create_app() factory + lifespan
+    cli.py               # operator commands (promote-admin bootstrap)
     core/                # settings, structured logging, errors, middleware
-    db/                  # async engine/session primitives, Redis client
+    db/                  # declarative base/mixins, async engine/session, registry
     api/                 # health router, dependencies, versioned API router
+    modules/
+      auth/              # password/JWT/cookies/CSRF/rate-limit, login/refresh/logout
+      users/             # profile, preferences, account deletion
+      audit/             # append-only audit log model/repository
     services/            # cross-cutting application services (readiness)
     worker/              # Celery app and tasks
-  migrations/            # Alembic environment; no domain revisions yet
+  migrations/            # Alembic environment + revision 0001_identity_audit
   tests/                 # unit/API tests + integration tests (real PG/Redis/Celery)
 frontend/
   src/app/[locale]/      # root layout + temporary foundation status page
@@ -71,7 +76,7 @@ scripts/                 # dev.sh (bootstrap/start), verify.sh (HTTP/service che
 
 ### Domain module convention
 
-Phase 1 intentionally contains **no empty domain-module scaffolds**. Each domain module arrives in its phase inside `backend/app/modules/<name>/` (or an equivalent flat package if the module is tiny) with the same internal shape:
+Empty domain-module scaffolds are not created ahead of their phase; Phase 2 created `auth`, `users`, and `audit` in this shape. Each domain module arrives in its phase inside `backend/app/modules/<name>/` (or an equivalent flat package if the module is tiny) with the same internal shape:
 
 ```text
 modules/<domain>/
@@ -90,7 +95,7 @@ Rules:
 - Shared infrastructure (`core`, `db`, logging, error handling) is imported by modules; modules are never imported by `core` or `db`.
 - Worker tasks call the same service functions as the API. They must create and dispose their own database engine/session inside the task; API and worker processes never share an engine or event loop.
 
-Planned domain modules (by roadmap phase, not created yet): `auth`, `users`, `catalog` (with `movies`, `tv_shows`, `seasons`, `episodes`, `genres`, `people` boundaries inside it), `search`, `providers`/`streaming`, `subtitles`, `watch_history`, `watchlist`, `collections`, `ratings`, `reviews`, `recommendations`, `watch_party`, `notifications`, `subscriptions`, `analytics`, `admin`. Very small related concerns may share a package, but ownership of tables and services stays explicit.
+Implemented modules: `auth`, `users`, `audit` (Phase 2). Planned modules (by roadmap phase, not created yet): `catalog` (with `movies`, `tv_shows`, `seasons`, `episodes`, `genres`, `people` boundaries inside it), `search`, `providers`/`streaming`, `subtitles`, `watch_history`, `watchlist`, `collections`, `ratings`, `reviews`, `recommendations`, `watch_party`, `notifications`, `subscriptions`, `analytics`, `admin`. Very small related concerns may share a package, but ownership of tables and services stays explicit.
 
 ## 4. Current runtime topology
 
@@ -116,7 +121,7 @@ Local Compose runs source that is copied into the development images rather than
 2. FastAPI's outermost `RequestContextMiddleware` validates or replaces `X-Request-ID` (safe characters only), stores it on request state, binds it into structured log context, adds it to the response, and logs a summary with method, path, status, and duration. Query strings and bodies are not logged.
 3. `AllowedHostsMiddleware` rejects unlisted `Host` headers with a JSON error envelope. Production settings reject an empty allowlist or `*`.
 4. CORS is explicit-allowlist only and refuses `*` in every environment. Credentials are enabled for the configured origins because the future auth flow uses secure cookies.
-5. Routing reaches health endpoints or `/api/v1/...`. Phase 1 mounts the versioned router with no product routes.
+5. Routing reaches health endpoints or `/api/v1/...`. The versioned router currently mounts the Phase 2 auth routes (`/api/v1/auth/{register,login,refresh,logout}`) and user routes (`/api/v1/users/me`, `/api/v1/users/me/profile`, `/api/v1/users/me/preferences`, `DELETE /api/v1/users/me`).
 6. Errors use one envelope:
 
 ```json
@@ -150,16 +155,18 @@ Validation errors add a `details` list containing only location, message, and ty
 - OpenAPI in non-production is generated from the app; CI checks type-safety and tests, not a hand-maintained schema copy.
 - Error envelope and request-ID behavior above apply to every route, including future modules.
 
-## 7. Identity and authentication design (Phase 2, then Phase 12)
+## 7. Identity and authentication (Phase 2 implemented; Phase 12 extends)
 
-Phase 1 installs a validated `JWT_SECRET` and the settings rules needed by auth, but no auth code or identity tables exist yet.
+Implemented in Phase 2 (`backend/app/modules/{auth,users,audit}`, revision `0001_identity_audit`):
 
-- **Web login:** email + password uses Argon2id hashes (never reversible encryption). Optional OAuth identities attach to `user_identities`.
-- **Telegram Mini App login:** the server receives Telegram `initData` and validates its HMAC signature with the bot token server-side, checks `auth_date` freshness, and rejects unsigned or replayed payloads. Client-supplied `user.id`, username, or profile fields are treated as untrusted input until that validation succeeds. The bot token is server-only.
-- **Sessions:** short-lived access JWT plus a rotating opaque refresh token. Only a SHA-256 hash of the refresh token is stored in `auth_sessions`. Refresh reuse revokes the session family. Browsers use `HttpOnly`, `Secure` (in production), `SameSite=Lax` cookies. State-changing cookie-authenticated requests require a CSRF token; the CSRF header is already in the CORS allowlist.
-- **Admin/RBAC:** roles (`user`, `moderator`, `admin`) enforced by service-layer policies, never by client-side route hiding alone. Admin audit entries go to `audit_logs`.
-- **Rate limiting:** Redis counters for login, registration, review posting, report filing, watch-party creation, and bot endpoints. Limits are keyed on user id and privacy-preserving network identifiers, not raw forwarded headers blindly.
-- **Privacy:** IP addresses are hashed for abuse detection/session metadata; raw IPs are not used for analytics. Account deletion is a service workflow: revoke sessions, remove identities, soft-delete or anonymize content according to policy, and retain only legally needed audit rows.
+- **Web login/registration:** username or email plus password. Passwords are hashed with **Argon2id** (`argon2-cffi`, never reversible encryption); a dummy verification path equalizes timing for unknown users on login. OAuth/Telegram identities will attach to `user_identities` in later phases; `user_identities` exists but no external provider login is wired yet.
+- **Sessions and tokens:** short-lived access JWT (HS256, issuer `moviehub`, audience `moviehub-api`, required `iss/aud/sub/sid/type/iat/exp`; default TTL 900s) plus a rotating opaque refresh token (default TTL 30 days). Only a SHA-256 hex hash of the refresh token is stored in `auth_sessions`. Each access token is bound to a session id; every authenticated request verifies the session still exists, belongs to the user, is unrevoked, and is unexpired. Refresh rotation revokes the old token (`revoked_reason='rotated'`); reuse of an already-revoked token revokes all active sessions for the user (`revoked_reason='reuse_detected'`) and writes an `auth.refresh_reuse_detected` audit row. Expired refresh tokens are rejected without revoking.
+- **Cookies and CSRF:** browser cookies are `mh_access` (`HttpOnly`, path `/`), `mh_refresh` (`HttpOnly`, path `/api/v1/auth`), and `mh_csrf` (readable by JS, path `/`); all are `SameSite=Lax` and `Secure` only when `APP_ENV=production`. Cookie-authenticated mutations require `X-CSRF-Token` matching `mh_csrf` (constant-time comparison) on register/login/refresh/logout and profile/preferences/delete mutations. Bearer (`Authorization: Bearer <jwt>`) requests skip CSRF; a present but malformed Authorization header never falls back to cookies. Auth failures return a `401 unauthorized` envelope with `WWW-Authenticate: Bearer`.
+- **Rate limiting:** Redis DB 0 fixed-window atomic counters for `register`, `login-ip`, `login-identifier`, and `refresh` (defaults 5/3600s, 10/900s per IP and identifier, 60/300s; configurable via `AUTH_*` settings). Redis keys contain only `HMAC-SHA-256(JWT_SECRET, "ratelimit:{scope}:{subject}")` suffixes — never raw IPs, usernames, or emails. Exceeded limits return `429 rate_limited` with `Retry-After`.
+- **Admin/RBAC:** roles (`user`, `moderator`, `admin`) are stored on `users` and enforced in services, never by client-side route hiding. Bootstrap the first admin with `python -m app.cli promote-admin <username-or-email>` (idempotent for existing admins; rejects missing or inactive users) which audits `admin.bootstrap_promoted`. Dedicated admin endpoints belong to Phase 11.
+- **Audit and privacy:** `audit_logs` records register, login, failed login, logout, refresh reuse, account deletion, and admin bootstrap events with request id and `ip_hash = HMAC-SHA-256(JWT_SECRET, "ip:{raw_ip}")`. Raw IP addresses are never stored; session rows store the same hash. Passwords, tokens, and raw identifiers are never written to audits or logs.
+- **Account deletion:** `DELETE /api/v1/users/me` requires the current password (CSRF for cookie auth), revokes all sessions (`account_deleted`), anonymizes the user row (status `deleted`, deleted timestamp, randomized username, cleared email/password/verification), scrubs identities, neutralizes profile/preferences, and audits `user.account_deleted` with the session count. The original username/email become available for re-registration.
+- **Future (Phase 12):** Telegram Mini App login will receive `initData`, validate its HMAC signature with the bot token server-side, check `auth_date` freshness, and reject unsigned/replayed payloads. Client-supplied `user.id`, username, or profile fields remain untrusted input until that validation succeeds. The bot token is server-only. Optional OAuth identities follow the same `user_identities` model.
 
 ## 8. Content rights, providers, and streaming (Phases 3, 6, 9)
 
@@ -219,14 +226,14 @@ PostgreSQL schema details live in [database.md](database.md). Key architectural 
 
 - **Logging:** structlog JSON to stdout for API and worker, with timestamps, level, event name, request ID, and bound context. Access summaries include method/path/status/duration. Passwords, tokens, Telegram `initData`, cookie/authorization headers, provider credentials, and request bodies are never logged. Uvicorn and Celery loggers propagate through the same formatter.
 - **Request correlation:** `X-Request-ID` is accepted only if it matches a safe pattern, otherwise generated; it is returned on every response and carried into error envelopes and logs. Future background tasks should record request/correlation IDs in task metadata where practical.
-- **Audit:** moderation actions and administrative changes are recorded in dedicated tables; append-only operational records are kept separate from user-facing activity feed.
+- **Audit:** `audit_logs` (append-only, separate from the future user-facing activity feed) records auth and destructive account events plus admin bootstrap/role changes with request id and hashed IP; moderation actions arrive with Phase 10/11.
 - **Health and probes:** as in section 4. Liveness never depends on external services; readiness reflects dependencies with bounded timeouts.
 - **Local operations:** structured logs from every container go to stdout (`make logs`); `make ps` shows health; `make verify` asserts endpoints and service health. No raw `.env` mounting into containers.
 
 ## 15. Testing architecture
 
-- **Backend unit/API:** pytest; settings validation, middleware, error envelopes, health readiness states with injected fakes, Celery ping task. Tests never require network services unless marked `integration`.
-- **Backend integration:** run inside the Compose network against real PostgreSQL and Redis and a live Celery worker. `TEST_DATABASE_URL` must target a database ending in `_test` (created by the Postgres entrypoint init script), Redis test URL must use DB 15; tests refuse to run otherwise. Unit tests use safe placeholder env vars from `conftest.py`.
+- **Backend unit/API:** pytest; settings validation, middleware, error envelopes, health readiness states with injected fakes, Celery ping task, password/JWT/cookie/CSRF helpers, request schema validation. Tests never require network services unless marked `integration`.
+- **Backend integration:** run inside the Compose network against real PostgreSQL and Redis and a live Celery worker. `TEST_DATABASE_URL` must target a database ending in `_test` (created by the Postgres entrypoint init script), Redis test URL must use DB 15; tests refuse to run otherwise. Unit tests use safe placeholder env vars from `conftest.py`. Phase 2 integration coverage includes Alembic upgrade/downgrade/upgrade, register/login/refresh rotation and reuse detection, logout, access-token tampering/expiry/revocation, profile/preferences validation and CSRF/Bearer precedence, account deletion/anonymization, rate-limit 429s with hashed Redis keys, admin bootstrap CLI, and audit-log hashing/no-secret assertions.
 - **Frontend unit:** Vitest + Testing Library + jsdom with mocked `fetch`; validates i18n direction, readiness view states (ready, degraded, unreachable, invalid payload, retry), and component rendering.
 - **End-to-end:** Playwright smoke tests run through Nginx in a dedicated `mcr.microsoft.com/playwright:v1.66.1-noble` tool container, never inside app images. Tests assert `/fa` RTL, `/en` LTR, default redirect, live readiness indicator, and the API readiness response.
 - **Quality gates:** Ruff format/lint, mypy strict for Python; ESLint and TypeScript strict for frontend. CI calls the same Make targets verified locally.
@@ -247,14 +254,19 @@ PostgreSQL schema details live in [database.md](database.md). Key architectural 
 | Container-internal dependencies only; no browser use of `postgres`, `redis`, `backend` hostnames | Browser requests always go through Nginx; server-only code uses internal URLs with `NO_PROXY` set. |
 | Compose development images copy source instead of bind-mounting | Runs reliably even when Docker Desktop lacks macOS permission to share `~/Desktop`; deterministic rebuilds. |
 | Image-baked browser tests using Playwright's official image | Avoids external browser CDN downloads (blocked in some networks) and keeps app images small. |
+| Argon2id + rotating opaque refresh token with hashed storage | Industry-standard password hashing; stolen DB dump does not yield usable refresh tokens; reuse detection limits session-theft damage. |
+| Access JWT bound to server-side session row | Revocation/logout takes effect immediately instead of waiting for JWT expiry. |
+| CSRF double-submit cookie for cookie auth; Bearer skips CSRF | Browser cookies need CSRF protection; API/mobile clients using Bearer headers are not vulnerable to browser CSRF. |
+| Rate-limit keys are HMAC digests in Redis | Abuse controls work without persisting raw IPs or account identifiers in Redis. |
 | Temporary Phase 1 UI | Proves bilingual direction and readiness without pretending product design/catalog is finished; Phase 5 owns product design. |
-| CI workflow calls verified Make targets | One source of truth between local and CI commands; verified remotely on GitHub Actions (`main`, run 52249304563). |
+| CI workflow calls verified Make targets | One source of truth between local and CI commands; verified remotely on GitHub Actions (`main`, run 52249304563 for Phase 1). |
 
 ## 17. Known foundation limitations
 
-- No domain tables, migrations, auth, catalog, streaming, watch party, personalization, social, admin, or Telegram code exists yet by design.
-- No product UI or fake catalog data; Phase 1's page is a temporary status shell.
+- Catalog, search, streaming, watch party, personalization, social, admin endpoints, recommendations, and Telegram code do not exist yet by design.
+- Frontend has no auth/account UI yet; Phase 2 is API-only. The `/fa` and `/en` pages remain the temporary infrastructure status shell until Phase 5.
+- No email verification, password reset, OAuth, or Telegram login flows exist yet; roles other than the CLI-bootstrapped first admin have no admin API surface yet.
 - In Compose development services run source copied into images (no live reload); rebuild via `make dev` after source edits.
-- GitHub Actions foundation job passes on GitHub-hosted Ubuntu; production deployment, signing, and release automation remain Phase 13 work.
-- Local HTTP only; TLS/HSTS and production deployment topology are Phase 13 work.
+- GitHub Actions foundation job passes on GitHub-hosted Ubuntu; the Phase 2 CI run is confirmed after pushing `main`. Production deployment, signing, and release automation remain Phase 13 work.
+- Local HTTP only; cookies are therefore not `Secure` locally (they are `Secure` when `APP_ENV=production`). TLS/HSTS and production deployment topology are Phase 13 work.
 - Base-image pulls can be slow/flaky in some networks; Playwright image comes from MCR because its browser CDN was unavailable during verification.

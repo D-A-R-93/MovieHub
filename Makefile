@@ -19,7 +19,7 @@ logs:
 ps:
 	docker compose ps --all
 
-## Run Alembic migrations once (tool profile; no migrations exist in Phase 1).
+## Run Alembic migrations once (tool profile; applies revision head).
 migrate:
 	$(COMPOSE) run --rm --build migrate
 
